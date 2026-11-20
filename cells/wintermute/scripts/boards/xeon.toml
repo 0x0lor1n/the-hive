@@ -17,8 +17,9 @@ ac_tables = [3, 7, 11, 15]   # this board on AC; the battery strap picks one of 
 k1_130w = 20           # row key of a 130 W adapter
 rows_130w = 20
 quiet_cpu = [230, 310] # the two quiet-mode CPU curves, rows 11 and 15
-canary = { va = 0xEFBB0, value = 0xD0100 }
 mailbox = { idx = 0x910, data = 0x911 }
+peek = { cmd = 0xF0, sub = 1, base = 0xD0000 }   # u32 at base + a 24-bit offset, no bound check in the EC
+canary = { va = 0xEFBB0, value = 0xD0100 }
 
 # Payload digests this board has run, newest last.
 [ec.payloads]

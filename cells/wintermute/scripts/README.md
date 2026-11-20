@@ -7,8 +7,10 @@ called by the build; the devshell wraps the commands, the rest is run by path.
 
     ec/          EC image tools: the two digests, the power-limit and fan
                  tables, the region slice build
-    lib/         the board file reader and the EC header gate, shared
+    lib/         shared: the board file reader and the two gates
+                 (`board.py`), the EC mailbox session (`ecmailbox.py`)
     boards/      one data file per board, `boards/$BOARD.toml`
+    tests/       harnesses and the fake EC they run on
 
 A board is selected by `BOARD` the way `recon/$BOARD/` already is (default
 `xeon`). A `BOARD` with no data file is a refusal. Only `xeon` has one.
@@ -75,10 +77,28 @@ and then the EC canary: a mailbox peek of one address whose value the board
 file holds. A wrong canary means the peek command is not the one this EC
 answers, and nothing more is sent.
 
-The gate and the file reader live in `lib/board.py`; a tool body holds no
+The gates and the file reader live in `lib/board.py`; a tool body holds no
 address, port or digest. A shell command gets its values the same way:
 `python3 lib/board.py <tool> <key>..` prints one per line, a list
 comma-joined, `ec.body.1` one element.
+
+## Mailbox session
+
+Every live tool talks to the EC through `lib/ecmailbox.py`, inside one
+`session()`: root, the DMI product and the canary are checked first, the
+mailbox index goes back to 0 on every way out, Ctrl-C included.
+
+The EC's own event fetch (an eSPI SMI) rewrites the mailbox between a tool's
+argument writes and its trigger. So `command()` reads the arguments back and
+sends nothing if they changed, and `peek()` reads twice and wants both equal.
+The peek has no bound in the EC: a tool passes the closed list of addresses
+it reads, and any other address is never sent.
+
+Two options every live tool takes ahead of its own arguments, neither with a
+default, for a machine where something else uses the mailbox on a schedule:
+
+    --lock <file>    flock it for the run; the other user takes the same lock
+    --timer <unit>   stop the unit for the run, start it again if it was active
 
 ## The board file
 
@@ -87,7 +107,8 @@ comma-joined, `ec.body.1` one element.
     name, dmi_product
     [ec]   header_sha256, region, size, banks, header, body, load_va,
            pl_ptrs, fan_ptrs, ac_tables, k1_130w, rows_130w, quiet_cpu,
-           canary = {va, value}, mailbox = {idx, data}
+           mailbox = {idx, data}, peek = {cmd, sub, base},
+           canary = {va, value}
     [ec.payloads]   sha256 = "what, flashed when"
 
 ## Harnesses
@@ -97,6 +118,13 @@ temp dir, drives every refusal, and checks that a refusal left no file
 behind and that the archive it reads is unchanged. The `ec-pl-build` harness
 (42 cases, covers the two tools under it) is still in the owner's state dir;
 it lands under `tests/` with the next command.
+
+`tests/fakeec.py` models the mailbox for the live side: an index / data port
+pair that records every access, with a handler per command and switches for
+a busy EC, one that never answers, and an argument rewritten before the
+trigger. `python3 scripts/tests/test-ecmailbox.py` runs the session on it:
+each refusal, each stop, and that the last port access of every run is the
+index restore. It opens no device and needs no root.
 
 ## Tools
 

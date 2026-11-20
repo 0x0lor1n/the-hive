@@ -13,6 +13,7 @@ import tomllib
 from typing import NoReturn
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+DMI = "/sys/class/dmi/id/product_name"
 
 
 def usage(doc) -> NoReturn:
@@ -39,6 +40,18 @@ def header_ok(tool, board, d, o, path):
     if hashlib.sha256(d[o + h0:o + h1]).hexdigest() != ec["header_sha256"]:
         sys.exit(f"{tool}: not started, {path} header digest is not {board['name']}'s EC")
     return ec
+
+
+def dmi_ok(tool, board):
+    """Refuse a machine whose DMI product is not this board's."""
+    try:
+        with open(DMI) as f:
+            got = f.read().strip()
+    except OSError:
+        got = ""
+    if got != board["dmi_product"]:
+        sys.exit(f"{tool}: not started, this machine is {got or 'unknown'!r}, "
+                 f"BOARD={board['name']} is {board['dmi_product']!r}")
 
 
 def get(board, key):
