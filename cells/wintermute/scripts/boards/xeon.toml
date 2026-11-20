@@ -8,6 +8,8 @@ header_sha256 = "240c139628e7a7a9c04cef84a153bd06691c87360199776a32781f7d8db220c
 region = 0x700000
 size = 0x50000
 banks = 0x45000        # the EC rewrites its log and settings banks from here up
+kvlog = [0x47000, 0x48000]   # the EC's key-value log, region offsets
+kvlog_size = 0x1000
 header = [0x1000, 0x1040]
 body = [0x1080, 0x27240]
 load_va = 0xD0000      # the body loads here; VA - file offset = load_va - body[0]

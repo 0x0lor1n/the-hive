@@ -142,6 +142,7 @@
     };
   ec-tables = ecTool "ec-tables";
   ec-digest = ecTool "ec-digest";
+  ec-kvlog = ecTool "ec-kvlog";
 
   ec-pl-build = pkgs.writeShellApplication {
     name = "ec-pl-build";
@@ -351,6 +352,7 @@ in {
       flash
       ec-tables
       ec-digest
+      ec-kvlog
       ec-pl-build
       bench
       dev
@@ -370,6 +372,7 @@ in {
       echo "  flash <coreboot.rom>              COREBOOT region only; --bios = whole BIOS region, erases SMMSTORE"
       echo "  flash --ec <ec-slice.bin>         EC region from a 0x50000-byte slice with valid digests"
       echo "  ec-tables | ec-digest             EC image: power-limit and fan tables, the two digests (no arguments = usage)"
+      echo "  ec-kvlog <image>..                the EC's own key-value log records, per bank"
       echo "  ec-pl-build                       EC slice with new PL1 / PL2 from this session's dump + rollback slice"
       echo "  as root: sudo --preserve-env=BOARD,WINTERMUTE_ROOT <command>"
       echo "  coreboot src: \$COREBOOT_SRC (read-only; cp -r to work on it)"

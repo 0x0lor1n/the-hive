@@ -6,7 +6,7 @@ called by the build; the devshell wraps the commands, the rest is run by path.
 ## Layout
 
     ec/          EC image tools: the two digests, the power-limit and fan
-                 tables, the region slice build
+                 tables, the key-value log, the region slice build
     lib/         shared: the board file reader and the two gates
                  (`board.py`), the EC mailbox session (`ecmailbox.py`)
     boards/      one data file per board, `boards/$BOARD.toml`
@@ -105,9 +105,9 @@ default, for a machine where something else uses the mailbox on a schedule:
 `boards/<name>.toml`, everything the tools know about one board:
 
     name, dmi_product
-    [ec]   header_sha256, region, size, banks, header, body, load_va,
-           pl_ptrs, fan_ptrs, ac_tables, k1_130w, rows_130w, quiet_cpu,
-           mailbox = {idx, data}, peek = {cmd, sub, base},
+    [ec]   header_sha256, region, size, banks, kvlog, kvlog_size, header,
+           body, load_va, pl_ptrs, fan_ptrs, ac_tables, k1_130w, rows_130w,
+           quiet_cpu, mailbox = {idx, data}, peek = {cmd, sub, base},
            canary = {va, value}
     [ec.payloads]   sha256 = "what, flashed when"
 
@@ -118,6 +118,10 @@ temp dir, drives every refusal, and checks that a refusal left no file
 behind and that the archive it reads is unchanged. The `ec-pl-build` harness
 (42 cases, covers the two tools under it) is still in the owner's state dir;
 it lands under `tests/` with the next command.
+
+`python3 scripts/tests/test-ec-kvlog.py <slice>` runs `ec-kvlog` on a real
+slice, the same image as a full dump, banks built record by record, and each
+refusal.
 
 `tests/fakeec.py` models the mailbox for the live side: an index / data port
 pair that records every access, with a handler per command and switches for
@@ -132,4 +136,5 @@ index restore. It opens no device and needs no root.
 | --- | --- | --- | --- | --- |
 | `ec-digest` | command | an EC region slice or full dump | the payload digest in place (`fix`) | no |
 | `ec-tables` | command | an EC region slice or full dump | table rows / fan steps in place (`pl-set`, `fan-set`, `patch`) | no |
+| `ec-kvlog` | command | full dumps or EC region slices | nothing | no |
 | `ec-pl-build` | command | the clip session's dump, the last slice written | `recon/$BOARD/ec-pre<n>.bin`, `ec-<n>-pl<W>.bin`, copies in the archive | no |
