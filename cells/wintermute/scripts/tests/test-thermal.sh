@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Harness for thermal/pl1-watch.sh and thermal/load-run.sh on fakes of turbostat, the EC tools, the loads and systemctl.
+# Harness for thermal/pl1-watch.sh, thermal/load-run.sh and thermal/uv-steps.sh on fakes of turbostat, the EC and
+# undervolt tools, the loads, journalctl and systemctl.
 #   bash scripts/tests/test-thermal.sh
-# The two bodies run as the devshell wraps them (nounset, pipefail, $board set), with load-run's sample step cut
+# The bodies run as the devshell wraps them (nounset, pipefail, $board set), with load-run's sample step cut
 # to 1 s, as uid 0 in a user namespace over a fake power_supply tree and DMI product. Reads the board file.
-# Writes a temp dir it removes. Opens no device; the systemctl and nix it calls are the fakes.
+# Writes a temp dir it removes. Opens no device; the systemctl, journalctl and nix it calls are the fakes.
 set -u
 if [ $# -ne 0 ]; then
-  sed -n '2,6s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,7s/^# \{0,1\}//p' "$0" >&2
   exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -42,7 +43,7 @@ echo 1 >"$T/ps/AC/online"
 echo 0 >"$T/psbat/AC/online"
 echo "$product" >"$T/dmi"
 echo "Latitude 5580" >"$T/dmi-other"
-for n in pl1-watch load-run; do
+for n in pl1-watch load-run uv-steps; do
   {
     printf '#!%s\nset -o nounset\nset -o pipefail\nboard=%s\nnixpkgs=/nixpkgs-of-the-shell\n' "$(command -v bash)" "$scripts/lib/board.py"
     sed 's/^STEP_S=.*/STEP_S=1/' "$scripts/thermal/$n.sh"
@@ -59,6 +60,8 @@ new() { # fresh state for the fakes in $w
   echo 70/70/70/70/70 >"$w/kdrt"
   echo 4370 >"$w/rpm"
   echo quiet >"$w/mode"
+  echo "$RAIL" >"$w/rail"
+  : >"$w/journal"
   : >"$w/calls"
 }
 ns='mount --bind "$1" /sys/class/power_supply && mount --bind "$2" /sys/class/dmi/id/product_name && shift 2 && exec "$@"'
@@ -91,6 +94,10 @@ run() { # seconds before SIGINT (0 = none), then env assignments and the command
 }
 left() { if pgrep -f "$w/|$here/fakebin/" >/dev/null; then bad "$1: processes left: $(pgrep -af "$w/|$here/fakebin/" | cut -c1-120)"; else ok "$1: no process left"; fi; }
 count() { printf '%s\n' "$1" | grep -c -- "$2"; }
+# The fakes' voltage offset at the start of a run, and uv-probe's line for it.
+RAIL="0xf4800123 0xf4800123"
+RAILSAID="core 0xf4800123 -89.8 mV cache 0xf4800123 -89.8 mV"
+uvcalls() { printf '%s\n' "$calls" | grep -E '^(uv-|stress-ng)' | tr '\n' ';'; }
 ARGV="--quiet --Summary --interval 5 --add msr0x64f,u32,package,raw,LimRsn --show Time_Of_Day_Seconds,Busy%,Bzy_MHz,PkgTmp,PkgWatt,CorWatt,GFXWatt"
 
 echo "# pl1-watch"
@@ -188,7 +195,7 @@ rc=$?
 expect "load-run, no arguments: usage" "$o" "usage: load-run [--lock <file>]"
 expect "load-run, no arguments: the whole usage" "$o" 'The last line is "load-run: OK ..." or "load-run: STOPPED: ...".'
 is "load-run, no arguments: rc 2" "$rc" 2
-for a in "stress" "burn $w/a.txt" "--load 0 stress $w/a.txt" "--idle soon stress $w/a.txt" "--fan fast stress $w/a.txt" "--nosuch 1 stress $w/a.txt" "stress $w/a.txt more" "sum" "sum a b c"; do
+for a in "stress" "burn $w/a.txt" "--load 0 stress $w/a.txt" "--idle soon stress $w/a.txt" "--fan fast stress $w/a.txt" "--uv 10 stress $w/a.txt" "--uv -9x stress $w/a.txt" "--nosuch 1 stress $w/a.txt" "stress $w/a.txt more" "sum" "sum a b c"; do
   # shellcheck disable=SC2086
   o=$(asroot "$T/ps" "$T/dmi" load-run $a 2>&1)
   rc=$?
@@ -210,6 +217,7 @@ refused "another machine" "this machine is 'Latitude 5580'" "$T/ps" "$T/dmi-othe
 refused "BOARD without a file" "no board file for BOARD=nosuchboard" "$T/ps" "$T/dmi" BOARD=nosuchboard load-run stress "$w/a.txt"
 refused "a mode the board has not" "turbo is not a thermal mode of this board: balanced,cool-bottom,quiet,performance" "$T/ps" "$T/dmi" load-run --mode turbo stress "$w/a.txt"
 refused "a fan target out of range" "500 rpm is neither 0 nor 1000..6000" "$T/ps" "$T/dmi" load-run --fan 500 stress "$w/a.txt"
+refused "an offset below the board file's floor" "-160 mV is outside -150..0" "$T/ps" "$T/dmi" load-run --uv -160 stress "$w/a.txt"
 refused "no directory for the log" "no directory for $w/nodir/a.txt" "$T/ps" "$T/dmi" load-run stress "$w/nodir/a.txt"
 : >"$w/b.txt.watts"
 refused "the watts log exists" "$w/b.txt.watts exists, not overwriting" "$T/ps" "$T/dmi" load-run $L stress "$w/b.txt"
@@ -230,6 +238,8 @@ expect "stress: the phases" "$log" "== phases: idle 2 s, load 5 s, cool 2 s, a s
 expect "stress: the guards of the board file" "$log" "== guard pkg=97,skin=95 on two samples in a row; hot from 95 C"
 expect "stress: mode read" "$log" "== mode quiet (raw 0x04)"
 expect "stress: the cached row in the log" "$log" "== cached row:      k1 20 k2 13 PL1 45 W PL2 45 W"
+expect "stress: the offset the run was taken at is in the log" "$log" "== offset: $RAILSAID"
+reject "stress: without --uv the offset is never written" "$calls" "uv-set"
 is "stress: timer stopped first, started last" "$(printf '%s\n' "$calls" | grep systemctl | tr '\n' ';')" "systemctl is-active --quiet hold.timer;systemctl stop hold.timer;systemctl start hold.timer;"
 is "stress: systemctl stop ahead of every EC tool, start after" "$(printf '%s\n' "$calls" | sed -n '2p;$p' | tr '\n' ';')" "systemctl stop hold.timer;systemctl start hold.timer;"
 expect "stress: the EC tools take the lock, not the timer" "$calls" "ec-fan --lock $T/lock/lock mode"
@@ -502,8 +512,203 @@ expect "pl1-watch refuses: STOPPED carries its line" "$(printf '%s\n' "$o" | tai
 reject "pl1-watch refuses: no load" "$calls" "stress-ng"
 left "pl1-watch refuses"
 
+W="0xf4800123 0xf4800123"
+new
+# shellcheck disable=SC2086
+run 0 load-run $L $short --uv 0 stress "$w/a.txt"
+log=$(cat "$w/a.txt")
+is "--uv 0: rc 0" "$rc" 0
+is "--uv: read, the words written back once, the offset, the load, the words again" "$(uvcalls)" "uv-probe rail;uv-set raw $W;uv-set 0;stress-ng --cpu 0 --timeout 5;uv-set raw $W;"
+expect "--uv: said in the phases" "$log" "; core and cache at 0 mV for the whole run"
+expect "--uv: the set line in the log" "$log" "== uv-set: OK core and cache at +0 mV; until the next reset"
+expect "--uv: the restore line in the log" "$log" "== restore: uv-set: OK core -89.8 mV, cache -89.8 mV; until the next reset"
+is "--uv: the offset is left as it was read" "$(cat "$w/rail")" "$RAIL"
+is "--uv: the timer is started after the offset is back" "$(printf '%s\n' "$calls" | tail -n 2 | tr '\n' ';')" "uv-set raw $W;systemctl start hold.timer;"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_FAIL=rail load-run $L $short stress "$w/a.txt"
+is "the offset does not read, no --uv: the run goes on, rc 0" "$rc" 0
+expect "the offset does not read, no --uv: said in the log" "$o" "== offset not read: uv-probe: STOPPED: core: OC mailbox busy after 1000 polls"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_FAIL=rail load-run $L $short --uv -50 stress "$w/a.txt"
+is "--uv, the offset does not read: rc 1" "$rc" 1
+expect "--uv, the offset does not read: STOPPED with uv-probe's line" "$(printf '%s\n' "$o" | tail -n 1)" "load-run: STOPPED: the offset could not be read: uv-probe: STOPPED: core: OC mailbox busy"
+reject "--uv, the offset does not read: nothing set, no load" "$calls" "uv-set
+stress-ng"
+is "--uv, the offset does not read: no uv-set, no load" "$(uvcalls)" "uv-probe rail;"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_FAIL=uv-raw load-run $L $short --uv -50 stress "$w/a.txt"
+is "--uv, the words read are not taken back: rc 1" "$rc" 1
+expect "--uv, the words read are not taken back: STOPPED before any change" "$(printf '%s\n' "$o" | tail -n 1)" "load-run: STOPPED: uv-set raw $W, the words just read: uv-set: STOPPED: cache: write not accepted"
+is "--uv, the words read are not taken back: no offset set, no load, no second try" "$(uvcalls)" "uv-probe rail;uv-set raw $W;"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_FAIL=uv-set load-run $L $short --uv -50 stress "$w/a.txt"
+is "--uv, the set stops at the cache plane: rc 1" "$rc" 1
+expect "--uv, the set stops: STOPPED with uv-set's line" "$(printf '%s\n' "$o" | tail -n 1)" "load-run: STOPPED: uv-set -50: uv-set: STOPPED: cache: write not accepted; core -49.8 mV, cache -89.8 mV now; logs"
+is "--uv, the set stops: no load, the words read set again" "$(uvcalls)" "uv-probe rail;uv-set raw $W;uv-set -50;uv-set raw $W;"
+is "--uv, the set stops: the core plane is back" "$(cat "$w/rail")" "$RAIL"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_FAIL=uv-raw2 load-run $L $short --uv -50 stress "$w/a.txt"
+is "--uv, the restore is refused: rc 1" "$rc" 1
+expect "--uv, the restore is refused: the load ran" "$o" "rc 0, guard quiet"
+expect "--uv, the restore is refused: STOPPED names the offset that was read" "$(printf '%s\n' "$o" | tail -n 1)" "load-run: STOPPED: the voltage offset is not the one read at the start ($RAILSAID); logs"
+expect "--uv, the restore is refused: timer started again all the same" "$o" "== hold.timer: started again"
+
+new
+# shellcheck disable=SC2086
+run 5 FAKE_LOAD_S=1000 load-run $L $short --uv -50 stress "$w/a.txt"
+is "--uv, Ctrl-C in the load: rc 1" "$rc" 1
+expect "--uv, Ctrl-C in the load: STOPPED last" "$(printf '%s\n' "$o" | tail -n 1)" "load-run: STOPPED: interrupted at "
+is "--uv, Ctrl-C in the load: the offset is back" "$(cat "$w/rail")" "$RAIL"
+is "--uv, Ctrl-C in the load: the restore is the last undervolt call" "$(printf '%s\n' "$calls" | grep '^uv-' | tail -n 1)" "uv-set raw $W"
+left "--uv, Ctrl-C in the load"
+
+new
+for n in 5 6 7 8; do echo 98 >"$w/pkg.$n"; done
+# shellcheck disable=SC2086
+run 0 FAKE_LOAD_S=1000 load-run $L $short --uv -50 stress "$w/a.txt"
+guarded "--uv, guard" "== guard: pkg 98 C on two samples at "
+is "--uv, guard: the offset is back" "$(cat "$w/rail")" "$RAIL"
+
 unshare -Urm sh -c "$ns" sh "$T/psbat" "$T/dmi" env "$T/bin/load-run" --idle 1 --load 2 --cool 1 idle "$w/bat.txt" >/dev/null 2>&1
 expect "on battery: the head says so" "$(head -n 1 "$w/bat.txt")" ", on battery, sensors"
+
+echo "# uv-steps"
+STEP="stress-ng --cpu 0 --verify --timeout 1 --metrics-brief"
+new
+o=$(uv-steps 2>&1)
+rc=$?
+expect "uv-steps, no arguments: usage" "$o" "usage: uv-steps [--load <s>] <from-mV> <to-mV> <log>"
+expect "uv-steps, no arguments: the whole usage" "$o" 'The last line is "uv-steps: OK ..." or "uv-steps: STOPPED: ...".'
+is "uv-steps, no arguments: rc 2" "$rc" 2
+for a in "-60" "-60 -100" "60 -100 $w/a.log" "-60 -1x0 $w/a.log" "-060 -100 $w/a.log" "--load 0 -60 -70 $w/a.log" "--load x -60 -70 $w/a.log" "--load 5 -60 -70" "-60 -70 $w/a.log more"; do
+  # shellcheck disable=SC2086
+  o=$(asroot "$T/ps" "$T/dmi" uv-steps $a 2>&1)
+  rc=$?
+  [ "$rc" = 2 ] && [ ! -s "$w/calls" ] && [ ! -e "$w/a.log" ] && ok "uv-steps ${a//$w\//}: usage, rc 2, nothing called" || bad "uv-steps $a: rc $rc: $o"
+done
+srefused() { # name, wanted text, calls wanted, then asroot's arguments
+  local name=$1 want=$2 called=$3
+  shift 3
+  : >"$w/calls"
+  o=$(asroot "$@" 2>&1)
+  rc=$?
+  expect "uv-steps, $name: not started" "$o" "uv-steps: not started, $want"
+  [ "$rc" = 1 ] && [ "$(tr '\n' ';' <"$w/calls")" = "$called" ] && [ ! -e "$w/a.log" ] && ok "uv-steps, $name: rc 1, no offset set, no log" || bad "uv-steps, $name: rc $rc, calls: $(cat "$w/calls")"
+}
+o=$(uv-steps -60 -70 "$w/a.log" 2>&1)
+rc=$?
+[ "$rc" = 1 ] && [ ! -s "$w/calls" ] && [ ! -e "$w/a.log" ] && ok "uv-steps, not root or another machine: rc 1, nothing called, no log" || bad "uv-steps unprivileged rc $rc: $o"
+expect "uv-steps, not root or another machine: not started" "$o" "uv-steps: not started, "
+srefused "another machine" "this machine is 'Latitude 5580'" "" "$T/ps" "$T/dmi-other" uv-steps -60 -70 "$w/a.log"
+srefused "BOARD without a file" "no board file for BOARD=nosuchboard" "" "$T/ps" "$T/dmi" BOARD=nosuchboard uv-steps -60 -70 "$w/a.log"
+srefused "a walk that goes up" "the walk goes down, and -100 mV is below -60 mV" "" "$T/ps" "$T/dmi" uv-steps -100 -60 "$w/a.log"
+srefused "an end below the board file's floor" "-160 mV is outside -150..0" "" "$T/ps" "$T/dmi" uv-steps -140 -160 "$w/a.log"
+srefused "no directory for the log" "no directory for $w/nodir/a.log" "" "$T/ps" "$T/dmi" uv-steps -60 -70 "$w/nodir/a.log"
+J="journalctl -k -b -q --no-pager;"
+srefused "no kernel log" "journalctl gave no kernel log of this boot, a machine check would go unseen" "$J" "$T/ps" "$T/dmi" FAKE_JOURNAL_FAIL=1 uv-steps -60 -70 "$w/a.log"
+rm -f "$w/journals"
+srefused "the offset does not read" "the offset could not be read: uv-probe: STOPPED: core: OC mailbox busy after 1000 polls" "${J}uv-probe rail;" "$T/ps" "$T/dmi" FAKE_FAIL=rail uv-steps -60 -70 "$w/a.log"
+: >"$w/c.log"
+o=$(asroot "$T/ps" "$T/dmi" uv-steps -60 -70 "$w/c.log" 2>&1)
+expect "uv-steps, the log exists: not started" "$o" "uv-steps: not started, $w/c.log exists, not overwriting"
+
+new
+run 0 uv-steps --load 1 -60 -80 "$w/a.log"
+log=$(cat "$w/a.log")
+is "walk -60 to -80: rc 0" "$rc" 0
+is "walk: last line" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: OK every step passed, -60 to -80 mV (3); the offset is back at $RAILSAID; log $w/a.log"
+is "walk: the log file ends the same way" "$(tail -n 1 "$w/a.log")" "$(printf '%s\n' "$o" | tail -n 1)"
+is "walk: read, the words written back once, three steps, the words again last" "$(uvcalls)" "uv-probe rail;uv-set raw $W;uv-set -60;$STEP;uv-set -70;$STEP;uv-set -80;$STEP;uv-set raw $W;"
+expect "walk: head" "$(head -n 1 "$w/a.log")" "== uv-steps 20"
+expect "walk: head carries the conditions" "$(head -n 1 "$w/a.log")" ", on AC"
+expect "walk: the walk line" "$log" "== walk: -60 to -80 mV in 10 mV steps; a step is $STEP"
+expect "walk: the offset and the machine-check count at the start" "$log" "== at the start: $RAILSAID; 0 machine-check lines in the kernel log"
+is "walk: a start line per step" "$(count "$log" ' start -[678]0$')" 3
+is "walk: a pass line per step, with the bogo ops per second" "$(count "$log" ' pass -[678]0 8365.44 bogo/s$')" 3
+expect "walk: the restore line" "$log" "== restore: uv-set: OK core -89.8 mV, cache -89.8 mV; until the next reset"
+is "walk: the offset is left as it was read" "$(cat "$w/rail")" "$RAIL"
+left walk
+
+new
+run 0 uv-steps --load 1 -60 -75 "$w/a.log"
+is "walk -60 to -75: the last step is -70" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: OK every step passed, -60 to -70 mV (2); the offset is back at $RAILSAID; log $w/a.log"
+
+new
+printf 'kernel: mce: [Hardware Error]: Machine check events logged\nkernel: mce: [Hardware Error]: Machine check events logged\n' >"$w/journal"
+run 0 uv-steps --load 1 -60 -60 "$w/a.log"
+is "machine-check lines from before the walk: rc 0" "$rc" 0
+expect "machine-check lines from before the walk: counted at the start" "$o" "; 2 machine-check lines in the kernel log"
+
+new
+run 0 FAKE_VERIFY_FAIL=2 uv-steps --load 1 -60 -80 "$w/a.log"
+is "a check fails in the second step: rc 1" "$rc" 1
+expect "a check fails: the FAIL line carries stress-ng's" "$o" " FAIL -70 stress-ng rc 2: stress-ng: fail:  ["
+expect "a check fails: stress-ng's line whole" "$o" "cpu: cpu loop 0..16383 sum was 134201344 and did not match the expected value of 134209536"
+expect "a check fails: STOPPED last, with the last pass" "$(printf '%s\n' "$o" | tail -n 1)" "; last pass -60 mV; log $w/a.log stays"
+expect "a check fails: STOPPED names the step" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the step at -70 mV failed, stress-ng rc 2: "
+is "a check fails: the walk ends there, the words read set again" "$(uvcalls)" "uv-probe rail;uv-set raw $W;uv-set -60;$STEP;uv-set -70;$STEP;uv-set raw $W;"
+is "a check fails: the offset is back" "$(cat "$w/rail")" "$RAIL"
+
+new
+run 0 FAKE_MCE_AT=1 uv-steps --load 1 -60 -80 "$w/a.log"
+is "a machine check in the first step: rc 1" "$rc" 1
+expect "a machine check: the FAIL line" "$o" " FAIL -60 1 new machine-check lines"
+expect "a machine check: STOPPED last, no step passed" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the step at -60 mV failed, 1 new machine-check lines; no step passed; log"
+is "a machine check: the offset is back" "$(cat "$w/rail")" "$RAIL"
+
+new
+run 0 FAKE_LOAD_RC=3 uv-steps --load 1 -60 -80 "$w/a.log"
+expect "stress-ng ends with another rc: the step fails" "$o" " FAIL -60 stress-ng rc 3: "
+reject "stress-ng ends with another rc: no second step" "$calls" "uv-set -70"
+
+new
+run 0 FAKE_JOURNAL_FAIL=2 uv-steps --load 1 -60 -80 "$w/a.log"
+is "the kernel log does not read after a step: rc 1" "$rc" 1
+expect "the kernel log does not read after a step: the step fails" "$o" " FAIL -60 the kernel log could not be read after the step"
+is "the kernel log does not read after a step: the offset is back" "$(cat "$w/rail")" "$RAIL"
+
+new
+run 0 FAKE_FAIL=uv-raw uv-steps --load 1 -60 -80 "$w/a.log"
+is "the words read are not taken back: rc 1" "$rc" 1
+expect "the words read are not taken back: STOPPED before any change" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: uv-set raw $W, the words just read: uv-set: STOPPED: cache: write not accepted"
+is "the words read are not taken back: no step, no second try" "$(uvcalls)" "uv-probe rail;uv-set raw $W;"
+
+new
+run 0 FAKE_FAIL=uv-set uv-steps --load 1 -60 -80 "$w/a.log"
+is "the first set stops at the cache plane: rc 1" "$rc" 1
+expect "the first set stops: STOPPED with uv-set's line" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: uv-set -60: uv-set: STOPPED: cache: write not accepted; core "
+is "the first set stops: no load, the words read set again" "$(uvcalls)" "uv-probe rail;uv-set raw $W;uv-set -60;uv-set raw $W;"
+is "the first set stops: the core plane is back" "$(cat "$w/rail")" "$RAIL"
+
+new
+run 0 FAKE_FAIL=uv-raw2 uv-steps --load 1 -60 -60 "$w/a.log"
+is "the restore is refused: rc 1" "$rc" 1
+expect "the restore is refused: the step passed" "$o" " pass -60 8365.44 bogo/s"
+expect "the restore is refused: STOPPED names the offset that was read" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the offset is not the one read at the start ($RAILSAID); log $w/a.log stays"
+
+new
+run 3 uv-steps --load 1000 -60 -80 "$w/a.log"
+is "Ctrl-C in a step: rc 1" "$rc" 1
+expect "Ctrl-C in a step: noted" "$o" "== interrupted at -60 mV"
+expect "Ctrl-C in a step: STOPPED last" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: interrupted at -60 mV; log $w/a.log stays"
+reject "Ctrl-C in a step: no pass or FAIL line for it" "$o" " pass -60
+ FAIL -60"
+is "Ctrl-C in a step: the words read set again last" "$(uvcalls)" "uv-probe rail;uv-set raw $W;uv-set -60;stress-ng --cpu 0 --verify --timeout 1000 --metrics-brief;uv-set raw $W;"
+is "Ctrl-C in a step: the offset is back" "$(cat "$w/rail")" "$RAIL"
+left "Ctrl-C in a step"
+
+unshare -Urm sh -c "$ns" sh "$T/psbat" "$T/dmi" env "$T/bin/uv-steps" --load 1 -60 -60 "$w/bat.log" >/dev/null 2>&1
+expect "uv-steps on battery: the head says so" "$(head -n 1 "$w/bat.log")" ", on battery"
 
 rm -rf "$T"
 echo "test-thermal: $([ "$fail" -eq 0 ] && echo OK || echo STOPPED:) $pass passed, $fail failed"

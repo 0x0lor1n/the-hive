@@ -1,5 +1,40 @@
 #!/bin/sh
-# Fake stress-ng for test-thermal.sh: sleeps its --timeout, or FAKE_LOAD_S; exits FAKE_LOAD_RC.
+# Fake stress-ng for test-thermal.sh: sleeps its --timeout, or FAKE_LOAD_S; exits FAKE_LOAD_RC. With --metrics-brief
+# it ends in the summary lines of stress-ng 0.22.01. Run FAKE_VERIFY_FAIL of a harness case fails a check, as
+# stress-cpu.c and stress-ng.c report it; run FAKE_MCE_AT leaves a machine-check line in $FAKE_DIR/journal.
 echo "stress-ng $*" >> "$FAKE_DIR/calls"
-sleep "${FAKE_LOAD_S:-$4}"
-exit "${FAKE_LOAD_RC:-0}"
+n=$(($(cat "$FAKE_DIR/loads" 2>/dev/null || echo 0) + 1))
+echo "$n" > "$FAKE_DIR/loads"
+t=0 brief=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --cpu) shift ;;
+    --timeout) t=$2; shift ;;
+    --verify) ;;
+    --metrics-brief) brief=1 ;;
+    *)
+      echo "$0: unrecognized option '$1'" >&2
+      echo "try 'stress-ng --help' or 'man stress-ng' for more information." >&2
+      exit 1 ;;
+  esac
+  shift
+done
+sleep "${FAKE_LOAD_S:-$t}"
+rc=${FAKE_LOAD_RC:-0}
+[ "$n" != "${FAKE_MCE_AT-}" ] || echo "Nov 21 17:40:02 host kernel: mce: [Hardware Error]: Machine check events logged" >> "$FAKE_DIR/journal"
+[ $brief = 1 ] || exit "$rc"
+p="[$$]"
+pass="8: cpu (8)" failed=0 run=successful
+if [ "$n" = "${FAKE_VERIFY_FAIL-}" ]; then
+  echo "stress-ng: fail:  $p cpu: cpu loop 0..16383 sum was 134201344 and did not match the expected value of 134209536"
+  pass="7: cpu (7)" failed="1: cpu (1)" run=unsuccessful rc=2
+fi
+echo "stress-ng: metrc: $p stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s"
+echo "stress-ng: metrc: $p                           (secs)    (secs)    (secs)   (real time) (usr+sys time)"
+echo "stress-ng: metrc: $p cpu               41835      5.00     19.91      0.01      ${FAKE_BOGO:-8365.44}        2100.43"
+echo "stress-ng: info:  $p skipped: 0"
+echo "stress-ng: info:  $p passed: $pass"
+echo "stress-ng: info:  $p failed: $failed"
+echo "stress-ng: info:  $p metrics untrustworthy: 0"
+echo "stress-ng: info:  $p $run run completed in 5.01 secs"
+exit "$rc"

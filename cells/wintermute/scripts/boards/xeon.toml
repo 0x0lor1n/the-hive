@@ -5,6 +5,7 @@ dmi_product = "Precision 3520"
 
 [cpu]
 allcore_mhz = 3600     # all-core turbo ceiling
+undervolt_floor_mv = -150   # the lowest core / cache offset a tool sets
 
 # A load is killed at a guard held for two samples: `pkg` is the package, the rest are [ec.sensors] names.
 [thermal]

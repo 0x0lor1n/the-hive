@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+# Fake uv-set for test-thermal.sh over the two words in $FAKE_DIR/rail. FAKE_FAIL: uv-set = a mV set stops at the
+# cache plane, uv-raw = every `raw` does, uv-raw2 = every `raw` after the first. test-uv.py holds its lines against
+# the real tool's.
+import os
+import sys
+
+d = os.environ["FAKE_DIR"]
+a = sys.argv[1:]
+with open(os.path.join(d, "calls"), "a") as f:
+    f.write("uv-set " + " ".join(a) + "\n")
+fail = os.environ.get("FAKE_FAIL", "").split()
+
+
+def mv(word):
+    raw = word >> 21 & 0x7FF
+    return (raw - 0x800 if raw & 0x400 else raw) / 1.024
+
+
+with open(os.path.join(d, "rail")) as f:
+    old = [int(w, 16) for w in f.read().split()]
+if a[:1] == ["raw"]:
+    try:
+        with open(os.path.join(d, "raws")) as f:
+            n = int(f.read()) + 1
+    except FileNotFoundError:
+        n = 1
+    with open(os.path.join(d, "raws"), "w") as f:
+        f.write(str(n))
+    new = [int(w, 16) for w in a[1:]]
+    shown = [f"raw {w:#010x}" for w in new]
+    stop = "uv-raw" in fail or "uv-raw2" in fail and n > 1
+    said = f"core {mv(new[0]):+.1f} mV, cache {mv(new[1]):+.1f} mV"
+else:
+    want = int(a[0])
+    new = [w & 0x1FFFFF | (round(want * 1.024) & 0x7FF) << 21 for w in old]
+    shown = [f"{want:+d} mV"] * 2
+    stop = "uv-set" in fail
+    said = f"core and cache at {want:+d} mV"
+if stop:
+    new[1] = old[1]
+with open(os.path.join(d, "rail"), "w") as f:
+    f.write(f"{new[0]:#010x} {new[1]:#010x}\n")
+print(f"core  set {shown[0]} status 0  readback {mv(new[0]):+.1f} mV")
+print(f"cache set {shown[1]} status {5 if stop else 0}  readback {mv(new[1]):+.1f} mV")
+if stop:
+    print(f"uv-set: STOPPED: cache: write not accepted; core {mv(new[0]):+.1f} mV, cache {mv(new[1]):+.1f} mV now")
+    sys.exit(1)
+print(f"uv-set: OK {said}; until the next reset")

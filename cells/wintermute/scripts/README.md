@@ -16,20 +16,23 @@ body.
     ec/live/     EC tools for a running board, over the host mailbox: fan
                  and thermal mode, the loaded power-limit row, dock config
     thermal/     temperatures and fan per sample, package power against
-                 the limit, one logged load with guards, the two log readers
+                 the limit, one logged load with guards, the two log
+                 readers; the CPU's voltage offset read, set and walked down
     lib/         shared: the board file reader and the two gates
                  (`board.py`), the EC mailbox session (`ecmailbox.py`), the
-                 fan block calls (`ecfan.py`)
+                 fan block calls (`ecfan.py`), the CPU's overclocking
+                 mailbox (`ocmailbox.py`)
     boards/      one data file per board, `boards/$BOARD.toml`
     tests/       harnesses, the fake EC, and `fakebin/`: stand-ins for
-                 turbostat, the EC commands, the loads and systemctl
+                 turbostat, the EC and undervolt commands, the loads,
+                 journalctl and systemctl
 
 A board is selected by `BOARD` the way `recon/$BOARD/` already is (default
 `xeon`). A `BOARD` with no data file is a refusal. Only `xeon` has one.
 
-The other live-board probes (keyboard backlight, dock, charge hold), the
-undervolt tools and their harnesses still live outside the checkout;
-they move here under the same contract, one at a time, with a harness each.
+The other live-board probes (keyboard backlight, dock, charge hold) and
+their harnesses still live outside the checkout; they move here under the
+same contract, one at a time, with a harness each.
 
 ## Two classes
 
@@ -140,9 +143,13 @@ row, or when three samples in a row gave no value for a guarded sensor: a
 run that cannot see the temperature does not go on. With `--fan <rpm>` the
 EC's own loop is off for the load and the lower `hold_guard` set applies.
 
+Every run logs the voltage offset it was taken at. With `--uv <mV>` core and
+cache are set to that offset for the whole run, the idle part included.
+
 Whatever ends the run, in this order: the load's process group is killed,
-the fan loop is asked back, `pl1-watch` writes its result, the thermal mode
-read at the start is set again, the unit is started. What could not be put
+the fan loop is asked back, `pl1-watch` writes its result, the voltage
+offset (with `--uv`) and the thermal mode read at the start are set again,
+the unit is started. What could not be put
 back is named in the `STOPPED` line. `OK` is only a load that ran to its
 expected end; a guard, Ctrl-C and another exit code are `STOPPED` with the
 result lines still printed. `load-run sum` and `pl1-watch sum` print those
@@ -153,12 +160,35 @@ which selects sensor 0. `fan-log` selects and reads each sensor twice and
 takes the value only when both reads agree; after three tries the sensor is
 `?` in the sample and `fan-log once` exits 1.
 
+## Voltage offset
+
+The offset goes through the CPU's overclocking mailbox, MSR 0x150
+(`lib/ocmailbox.py`); it lasts until the next reset, when the firmware sets
+its own again. Reading an offset is a mailbox command too, so `uv-probe`
+writes that MSR even for `show`. `uv-set` sets core and cache together, reads
+both back, and writes nothing when the OC lock bit (MSR 0x194 bit 20) is set
+or the offset is below `undervolt_floor_mv` of the board file.
+
+A tool that changes the offset for a while (`uv-steps`, `load-run --uv`)
+reads the two words with `uv-probe rail` and puts them back with
+`uv-set raw`: an integer mV does not encode to every word the firmware can
+set. It writes those words back once before its first change, so a restore
+the CPU would refuse is found while nothing has changed yet.
+
+`uv-steps` walks the offset down in 10 mV steps with one
+`stress-ng --verify` load on every CPU per step. A step passes when stress-ng
+exits 0 with no failed instance and the kernel log gained no machine-check
+line; the walk ends at the first step that fails. It has no temperature
+guard. A hang or a reset ends the walk with no verdict: the log, synced
+before each load, ends at the step that was running.
+
 ## The board file
 
 `boards/<name>.toml`, everything the tools know about one board:
 
     name, dmi_product
-    [cpu]  allcore_mhz, the frequency a power-limited load falls below
+    [cpu]  allcore_mhz, the frequency a power-limited load falls below;
+           undervolt_floor_mv, the lowest offset a tool sets
     [thermal]  hot; guard and hold_guard: `pkg` or a sensor name = degrees
     [ec]   header_sha256, region, size, banks, kvlog, kvlog_size, header,
            body, load_va, pl_ptrs, fan_ptrs, ac_tables, k1_130w, rows_130w,
@@ -198,17 +228,29 @@ select byte a zone poll resets between a select and its read, and a fake
 sysfs tree. The fake shows the order of port accesses and what is left
 behind; it shows nothing about timing or about what the real EC answers.
 
-`bash scripts/tests/test-thermal.sh` runs the `pl1-watch` and `load-run`
-bodies as the devshell wraps them, as uid 0 in a user namespace, with
-`tests/fakebin/` first on `PATH` and the sample step cut to 1 s: every
+`python3 scripts/tests/test-uv.py` runs `uv-probe` and `uv-set` through
+their own `main()` on a fake of MSRs 0x150, 0x194 and 0x198: every refusal,
+a plane that rejects a write, one that answers status 0 and keeps its word,
+a mailbox that never answers, Ctrl-C between the two halves of `check`. It
+also runs `tests/fakebin/uv-probe` and `uv-set` and wants their output equal
+to the real tools' on the same mailbox. The fake MSR stores what it is sent;
+which planes and offsets a real CPU accepts is not in it.
+
+`bash scripts/tests/test-thermal.sh` runs the `pl1-watch`, `load-run` and
+`uv-steps` bodies as the devshell wraps them, as uid 0 in a user namespace,
+with `tests/fakebin/` first on `PATH` and the sample step cut to 1 s: every
 refusal, each guard, a sensor that stops reading, each EC tool failing at
 its step, Ctrl-C in the idle part and in the load, a unit that does not
-start again, and after every run that no process is left. It needs user
+start again; for the offset a set or a restore the CPU refuses, a failed
+check and a machine-check line in a step; and after every run that no
+process is left. It needs user
 namespaces and `unshare`, `setsid`, `pkill` and `gawk` on `PATH`, and takes
 minutes: the runs are real time. The bodies run with the harness's `PATH`,
 not the wrappers' `runtimeInputs`. The fake turbostat follows turbostat's
 argv rules for `--show` and `--add`; what the real one prints on this CPU is
-not in it.
+not in it. The fake stress-ng prints the summary lines of 0.22.01 as a run
+of the real binary gave them; its failed-check lines are taken from that
+version's source, no real failure was seen.
 
 ## Tools
 
@@ -223,6 +265,9 @@ not in it.
 | `ec-dockcfg` | command | the mailbox: the dock-config properties | the mailbox; one field of VBAT RAM (`set`) | yes |
 | `fan-log` | command | the package thermal zone, EC RAM through ec_sys, the fan block through the mailbox | the EC's sensor select byte, the mailbox, a log (`log`); loads ec_sys with write support | yes |
 | `pl1-watch` | command | MSRs through turbostat, sysfs | a log | yes (`sum`: no) |
-| `load-run` | command | what `fan-log`, `pl1-watch`, `ec-pl show` and `ec-fan mode` read | a log and `<log>.watts`; what `fan-log` writes; the thermal mode (`--mode`), fan target and loop switch (`--fan`); stops and starts the unit (`--timer`) | yes (`sum`: no) |
+| `load-run` | command | what `fan-log`, `pl1-watch`, `ec-pl show`, `ec-fan mode` and `uv-probe rail` read | a log and `<log>.watts`; what `fan-log` and `uv-probe` write; the thermal mode (`--mode`), fan target and loop switch (`--fan`), the core and cache offset (`--uv`); stops and starts the unit (`--timer`) | yes (`sum`: no) |
 | `fanlog-stat` | command | `fan-log` and `load-run` logs | nothing | no |
 | `pl1-stat` | command | `pl1-watch` logs | nothing | no |
+| `uv-probe` | command | MSR 0x194, the microcode revision, the offsets through MSR 0x150 | MSR 0x150: read commands; with `accept` each plane's own word written back | yes |
+| `uv-set` | command | MSRs 0x194 and 0x198, sysfs | MSR 0x150: the core and cache offset | yes |
+| `uv-steps` | command | what `uv-probe rail` reads, the kernel log through journalctl | a log; the core and cache offset through `uv-set` | yes |

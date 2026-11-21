@@ -1,0 +1,11 @@
+#!/bin/sh
+# Fake journalctl for test-thermal.sh: the kernel log is $FAKE_DIR/journal; call FAKE_JOURNAL_FAIL of a run exits 1.
+echo "journalctl $*" >> "$FAKE_DIR/calls"
+n=$(($(cat "$FAKE_DIR/journals" 2>/dev/null || echo 0) + 1))
+echo "$n" > "$FAKE_DIR/journals"
+if [ "$n" = "${FAKE_JOURNAL_FAIL-}" ]; then
+  echo "No journal files were opened due to insufficient permissions." >&2
+  exit 1
+fi
+cat "$FAKE_DIR/journal" 2>/dev/null
+exit 0

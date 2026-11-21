@@ -163,6 +163,8 @@
   fan-log = thermalTool "fan-log" [pkgs.systemd pkgs.kmod];
   fanlog-stat = thermalTool "fanlog-stat" [];
   pl1-stat = thermalTool "pl1-stat" [];
+  uv-probe = thermalTool "uv-probe" [pkgs.kmod];
+  uv-set = thermalTool "uv-set" [pkgs.kmod];
 
   # No errexit: a run that changed the board goes on to its restore.
   thermalRun = name: inputs': head:
@@ -175,8 +177,9 @@
   pl1-watch = thermalRun "pl1-watch" [pkgs.linuxPackages.turbostat] "";
   load-run =
     thermalRun "load-run"
-    (with pkgs; [util-linux procps systemd stress-ng ffmpeg-headless nix ec-fan ec-pl fan-log pl1-watch])
+    (with pkgs; [util-linux procps systemd stress-ng ffmpeg-headless nix ec-fan ec-pl fan-log pl1-watch uv-probe uv-set])
     "nixpkgs=${pkgs.path}\n";
+  uv-steps = thermalRun "uv-steps" (with pkgs; [util-linux procps systemd stress-ng uv-probe uv-set]) "";
 
   ec-pl-build = pkgs.writeShellApplication {
     name = "ec-pl-build";
@@ -396,6 +399,9 @@ in {
       pl1-watch
       pl1-stat
       load-run
+      uv-probe
+      uv-set
+      uv-steps
       bench
       dev
       alejandra
@@ -419,6 +425,7 @@ in {
       echo "  ec-fan | ec-pl | ec-dockcfg       live EC over its mailbox, root: fan and thermal mode, the loaded power-limit row, dock config"
       echo "  fan-log | pl1-watch | load-run    root: temperatures and fan per 5 s, package W against the limit, one logged load with guards"
       echo "  fanlog-stat | pl1-stat            per-minute figures of those logs"
+      echo "  uv-probe | uv-set | uv-steps      root: the CPU's voltage offset read, set, walked down under a verified load"
       echo "  as root: sudo --preserve-env=BOARD,WINTERMUTE_ROOT <command>"
       echo "  coreboot src: \$COREBOOT_SRC (read-only; cp -r to work on it)"
       echo "  deguard src:  \$DEGUARD_SRC (read-only; generatedelta.py / finalimage.py for phase D)"

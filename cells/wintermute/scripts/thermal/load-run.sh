@@ -9,7 +9,8 @@ BUILD_MAX_S=1500
 usage() {
   cat <<'EOF'
 usage: load-run [--lock <file>] [--timer <unit>] [--mode <name>] [--fan <rpm>]
-                [--idle <s>] [--load <s>] [--cool <s>] stress|x265|build|idle <log>
+                [--uv <mV>] [--idle <s>] [--load <s>] [--cool <s>]
+                stress|x265|build|idle <log>
        load-run sum <log> [watts-log]
 
 One logged load: idle, the load, cool-down, a sample every 5 s.
@@ -22,6 +23,8 @@ One logged load: idle, the load, cool-down, a sample every 5 s.
                   set again after it
   --fan <rpm>     fan held at <rpm> during the load with the EC fan loop off;
                   the board file's hold guards apply
+  --uv <mV>       core and cache voltage offset for the whole run, 0 or
+                  negative; the offset read at the start is set again after it
   --lock, --timer as the live EC tools take them; the timer is stopped for
                   the whole run
   sum      the result lines of a finished run, no root
@@ -31,8 +34,9 @@ at the PL1 of the EC's loaded row); neither may exist. The load is killed when
 a guard of the board file holds for two samples in a row or three samples in a
 row could not be taken; Ctrl-C ends the run the same way.
 Reads the package temperature, the EC's sensors, fan and loaded row, MSRs
-through turbostat. Writes the EC sensor select byte and the mailbox; with
---mode the thermal mode, with --fan the fan target and the loop switch. Root.
+through turbostat, the voltage offset through uv-probe. Writes the EC sensor
+select byte, the mailbox and MSR 0x150; with --mode the thermal mode, with
+--fan the fan target and the loop switch, with --uv the offset. Root.
 The last line is "load-run: OK ..." or "load-run: STOPPED: ...".
 EOF
 }
@@ -44,6 +48,15 @@ refuse() {
 seconds() {
   case "$1" in
   "" | 0?* | *[!0-9]*) return 1 ;;
+  esac
+}
+offset() {
+  case "$1" in
+  0 | -[1-9]*) ;;
+  *) return 1 ;;
+  esac
+  case "${1#-}" in
+  *[!0-9]*) return 1 ;;
   esac
 }
 
@@ -120,13 +133,14 @@ if [ "${1-}" = sum ]; then
   exit "$rc"
 fi
 
-lock='' timer='' mode='' fan='' idle=60 load='' cool=120
+lock='' timer='' mode='' fan='' uv='' idle=60 load='' cool=120
 while [ $# -gt 2 ]; do
   case "$1" in
   --lock) lock=$2 ;;
   --timer) timer=$2 ;;
   --mode) mode=$2 ;;
   --fan) fan=$2 ;;
+  --uv) uv=$2 ;;
   --idle) idle=$2 ;;
   --load) load=$2 ;;
   --cool) cool=$2 ;;
@@ -147,13 +161,15 @@ build) : "${load:=$BUILD_MAX_S}" ;;
   exit 2
   ;;
 esac
-if ! seconds "$idle" || ! seconds "$load" || ! seconds "$cool" || [ "$load" -eq 0 ] || { [ -n "$fan" ] && ! seconds "$fan"; }; then
+if ! seconds "$idle" || ! seconds "$load" || ! seconds "$cool" || [ "$load" -eq 0 ] || { [ -n "$fan" ] && ! seconds "$fan"; } ||
+  { [ -n "$uv" ] && ! offset "$uv"; }; then
   usage >&2
   exit 2
 fi
 
-vals=$(python3 "$board" load-run --machine thermal.hot thermal.guard thermal.hold_guard ec.sensors.names ec.fan.modes ec.fan.rpm) || exit 1
-read -r HOT GUARD HOLD NAMES MODES RPM <<EOF
+vals=$(python3 "$board" load-run --machine thermal.hot thermal.guard thermal.hold_guard ec.sensors.names ec.fan.modes ec.fan.rpm \
+  cpu.undervolt_floor_mv) || exit 1
+read -r HOT GUARD HOLD NAMES MODES RPM FLOOR <<EOF
 $(printf '%s\n' "$vals" | tr '\n' ' ')
 EOF
 [ "$(id -u)" -eq 0 ] || refuse "/dev/port and turbostat need root; run it under sudo --preserve-env=BOARD,WINTERMUTE_ROOT"
@@ -161,6 +177,7 @@ case ",$MODES," in
 *",${mode:-${MODES%%,*}},"*) ;;
 *) refuse "$mode is not a thermal mode of this board: $MODES" ;;
 esac
+[ -z "$uv" ] || [ "$uv" -ge "$FLOOR" ] || refuse "$uv mV is outside $FLOOR..0"
 if [ -n "$fan" ]; then
   [ "$fan" -eq 0 ] || { [ "$fan" -ge "${RPM%,*}" ] && [ "$fan" -le "${RPM#*,}" ]; } ||
     refuse "$fan rpm is neither 0 nor ${RPM%,*}..${RPM#*,}"
@@ -204,8 +221,8 @@ esac
 
 pre=()
 [ -z "$lock" ] || pre=(--lock "$lock")
-lpid='' wpid='' wsaid='' lrc='' old_mode='' why='' left=''
-aborted=0 restored=0 held=0 started=0 timer_was=1
+lpid='' wpid='' wsaid='' lrc='' old_mode='' why='' left='' rail='' cw='' kw=''
+aborted=0 restored=0 held=0 started=0 timer_was=1 uv_set=0
 
 mark() { echo "== $*" | tee -a "$out"; }
 last() { printf '%s\n' "$1" | tail -n 1; }
@@ -243,6 +260,14 @@ restore() {
     wpid=
   fi
   [ -z "$wsaid" ] || rm -f "$wsaid"
+  if [ "$uv_set" -eq 1 ]; then
+    if r=$(uv-set raw "$cw" "$kw" 2>&1); then
+      mark "restore: $(last "$r")"
+    else
+      mark "restore: uv-set raw $cw $kw failed: $(last "$r")"
+      left="$left; the voltage offset is not the one read at the start ($rail)"
+    fi
+  fi
   if [ -n "$old_mode" ]; then
     if r=$(ec-fan "${pre[@]}" mode "$old_mode" 2>&1); then
       mark "restore: $(last "$r")"
@@ -293,7 +318,7 @@ supply=battery
   echo "== load-run $what $(date -Is) bios $(cat /sys/class/dmi/id/bios_version)" \
     "boot $(cat /proc/sys/kernel/random/boot_id), on $supply, sensors ${NAMES//,//}"
   echo "== load: $*"
-  echo "== phases: idle $idle s, load $load s, cool $cool s, a sample every $STEP_S s${fan:+; fan held at $fan rpm during the load}"
+  echo "== phases: idle $idle s, load $load s, cool $cool s, a sample every $STEP_S s${fan:+; fan held at $fan rpm during the load}${uv:+; core and cache at $uv mV for the whole run}"
   echo "== guard $GUARD on two samples in a row; hot from $HOT C"
 } >"$out"
 [ -z "${SUDO_UID-}" ] || chown "$SUDO_UID:${SUDO_GID:-0}" "$out"
@@ -316,6 +341,20 @@ case "$pl1" in
 "" | 0*) fail "ec-pl show gave no PL1 in its cached row" ;;
 esac
 mark "$row"
+if r=$(uv-probe rail 2>&1) && rail=$(printf '%s\n' "$r" | grep -m1 '^core 0x'); then
+  mark "offset: $rail"
+else
+  [ -z "$uv" ] || fail "the offset could not be read: $(last "$r")"
+  mark "offset not read: $(last "$r")"
+fi
+if [ -n "$uv" ]; then
+  read -r _ cw _ _ _ kw _ <<<"$rail"
+  # A restore that cannot work is found here, before the first change.
+  r=$(uv-set raw "$cw" "$kw" 2>&1) || fail "uv-set raw $cw $kw, the words just read: $(last "$r")"
+  uv_set=1
+  r=$(uv-set "$uv" 2>&1) || fail "uv-set $uv: $(last "$r")"
+  mark "$(last "$r")"
+fi
 
 wsaid=$(mktemp)
 setsid pl1-watch "$pl1" "$wlog" >"$wsaid" 2>&1 &
