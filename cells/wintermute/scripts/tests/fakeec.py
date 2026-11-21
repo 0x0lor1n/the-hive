@@ -124,6 +124,67 @@ def fan(f, st, refuse=False, deaf=False):
     return {f["cmd"]: block, f["loop"]["cmd"]: loop, f["mode"]["cmd"]: mode}
 
 
+def docklist(ls, recs):
+    """Handler of the dock record list over 9-byte records: `build` rewinds, `next` copies one to 0x13..0x1B.
+
+    Past the last record the last one is repeated, as the EC does. Another sub-code changes nothing.
+    """
+    cursor = [0]
+
+    def handler(mb):
+        if mb[0x12] == ls["build"]:
+            cursor[0] = 0
+        elif mb[0x12] == ls["next"]:
+            n = min(cursor[0], len(recs) - 1)
+            mb[0x13:0x1C] = recs[n]
+            cursor[0] = n + 1
+        else:
+            return
+        mb[0x11] = 1
+
+    return handler
+
+
+def kbd(k, st, other, stuck=False, deaf=False):
+    """Handlers of the illumination command, the gate bit and the token over
+    st = {gate, level, triggers, timeouts, stored, bit4}; a property that is not the token goes to `other`.
+
+    stuck  a gate write changes nothing
+    deaf   a token set changes nothing
+    """
+
+    def light(mb):
+        sub = mb[0x12]
+        assert sub in (k["level"], k["state"]), hex(sub)
+        if st["gate"]:
+            st.update(level=0, triggers=3, timeouts=[10, 10], stored=0)
+            mb[0x11:0x20] = [0xFF] + [0] * 14
+        elif sub == k["level"]:
+            mb[0x11], mb[0x13] = 0, st["level"]
+        else:
+            mb[0x11:0x20] = [0] * 15
+            mb[0x13:0x15] = k["mode_words"][st["level"]].to_bytes(2, "little")
+            mb[0x15], mb[0x16], mb[0x1A], mb[0x1F] = st["triggers"], st["timeouts"][0], st["timeouts"][1], st["stored"]
+
+    def gate(mb):
+        if mb[0x12] != k["gate"]["sub"]:
+            return
+        if mb[0x13] == k["gate"]["read"]:
+            mb[0x11] = st["gate"]
+        elif mb[0x13] in (0, 1) and not stuck:
+            st["gate"] = mb[0x13]
+
+    def token(mb):
+        if int.from_bytes(bytes(mb[0x13:0x17]), "little") != k["token"]["pid"]:
+            return other(mb)
+        if mb[0x12] == 1 and not deaf:
+            st["bit4"] = int(mb[0x18] == 0)
+        mb[0x18] = int(st["bit4"] == 0)
+        mb[0x11] = 0
+
+    return {k["cmd"]: light, k["gate"]["cmd"]: gate, k["token"]["cmd"]: token}
+
+
 class FakeRam:
     """EC RAM as ec_sys shows it: a sensor index written to `select` shows in `value`.
 
@@ -150,3 +211,26 @@ class FakeRam:
             self.sel = 0
         self.reads += 1
         return self.temps[self.sel]
+
+
+class FakeBattery:
+    """EC RAM as ec_sys shows it: `image` once `pack` is written to `select`, its block as 0xFF bytes before."""
+
+    def __init__(self, bat, image):
+        self.bat, self.image = bat, image
+        self.sel = 0
+        self.trace = []  # ("w", offset, value) / ("dump",)
+
+    def wr(self, off, v):
+        self.trace.append(("w", off, v))
+        assert off == self.bat["select"], hex(off)
+        self.sel = v
+
+    def dump(self):
+        self.trace.append(("dump",))
+        d = bytearray(self.image)
+        lo, hi = self.bat["block"]
+        if self.sel != self.bat["pack"]:
+            d[lo:hi] = b"\xff" * (hi - lo)
+        d[self.bat["select"]] = self.sel
+        return bytes(d)

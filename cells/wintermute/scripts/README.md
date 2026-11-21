@@ -14,16 +14,19 @@ body.
     ec/          EC image tools: the two digests, the power-limit and fan
                  tables, the key-value log, the region slice build
     ec/live/     EC tools for a running board, over the host mailbox: fan
-                 and thermal mode, the loaded power-limit row, dock config
+                 and thermal mode, the loaded power-limit row, dock config;
+                 probes: keyboard illumination, the dock record list
     ec/re/       probes that read the EC's code: disassembly and searches,
                  the host-command table, what a handler reaches and stores
     thermal/     temperatures and fan per sample, package power against
                  the limit, one logged load with guards, the two log
-                 readers; the CPU's voltage offset read, set and walked down
+                 readers; the CPU's voltage offset read, set and walked
+                 down; a probe for the battery's temperature in EC RAM
     lib/         shared: the board file reader and the two gates
                  (`board.py`), the EC mailbox session (`ecmailbox.py`), the
-                 fan block calls (`ecfan.py`), the CPU's overclocking
-                 mailbox (`ocmailbox.py`)
+                 fan block calls (`ecfan.py`), EC RAM through ec_sys
+                 (`ecram.py`), the CPU's overclocking mailbox
+                 (`ocmailbox.py`)
     boards/      one data file per board, `boards/$BOARD.toml`
     tests/       harnesses, the fake EC, and `fakebin/`: stand-ins for
                  turbostat, the EC and undervolt commands, the loads,
@@ -32,9 +35,9 @@ body.
 A board is selected by `BOARD` the way `recon/$BOARD/` already is (default
 `xeon`). A `BOARD` with no data file is a refusal. Only `xeon` has one.
 
-The other live-board probes (keyboard backlight, dock, charge hold) and
-their harnesses still live outside the checkout; they move here under the
-same contract, one at a time, with a harness each.
+The probes of the platform outside the EC (GPIO, backlight, audio, PCIe, the
+dock) and the charge hold still live outside the checkout; they move here
+under the same contract.
 
 ## Two classes
 
@@ -45,8 +48,8 @@ command
 
 probe
 : A file run by path (`python3 scripts/<dir>/x.py`). Same contract, no
-  harness, no stability promise; a probe that writes to the board says so in
-  its first line.
+  stability promise, and a harness only where it talks to the EC; a probe
+  that writes to the board says so in its first line.
 
 ## Contract
 
@@ -184,6 +187,28 @@ line; the walk ends at the first step that fails. It has no temperature
 guard. A hang or a reset ends the walk with no verdict: the log, synced
 before each load, ends at the step that was running.
 
+## Live probes
+
+Run by path, as root, with the python of the devshell:
+
+    sudo --preserve-env=BOARD "$(command -v python3)" scripts/ec/live/ec-kbdlight.py show
+    sudo --preserve-env=BOARD "$(command -v python3)" scripts/ec/live/ec-docklist.py list
+    sudo --preserve-env=BOARD "$(command -v python3)" scripts/thermal/bat-log.py once
+
+The two under `ec/live/` are mailbox sessions and take `--lock` and
+`--timer`. `ec-docklist list <vid>:<pid>` gives the mailbox back for its
+30 s watch of the hub. `bat-log` uses EC RAM through ec_sys only: no
+mailbox, no canary, the DMI product is its one gate.
+
+None of the three has run on a board in this form. `ec-kbdlight` and
+`ec-docklist` send what their predecessors sent on one board each, behind
+the session's canary peek; `bat-log` has no run at all.
+
+`ec-kbdlight show` is not free of effect while the gate bit reads 1: each
+refused illumination command puts the EC's illumination state in RAM back to
+its defaults. A BC-Link that does not answer reads as gate 1 and token 0,
+the same as a closed gate.
+
 ## Reading the EC's code
 
 The probes of `ec/re/` take an EC region slice or a full dump as their first
@@ -224,8 +249,12 @@ show (which device a register drives) is not in it.
     [ec.fan]   cmd and its sub-codes, the explicit-rpm class, the rpm range,
                loop = {cmd, on, off, state}, mode = {cmd, get, set}, modes
     [ec.sensors]  the select and value bytes in EC RAM, the sensor names
+    [ec.battery]  the battery select byte in EC RAM, the pack, its block
     [ec.pl]    the RAM words `ec-pl` peeks, and the table row they mirror
-    [ec.dock]  cmd; pids: PID = [VBAT index, mask, PD config bit]
+    [ec.dock]  cmd; list: the record list's command and two sub-codes;
+               pids: PID = [VBAT index, mask, PD config bit]
+    [ec.kbd]   the illumination command and its two reads, the mode word
+               per level, the gate bit's command, the token
 
 ## Harnesses
 
@@ -251,8 +280,13 @@ and `fan-log` through their own `main()` on the same fake: every refusal, a
 set the EC refuses or ignores, an EC that never takes the fan target or the
 loop switch, Ctrl-C during a fan hold; for `fan-log` a fake EC RAM whose
 select byte a zone poll resets between a select and its read, and a fake
-sysfs tree. The fake shows the order of port accesses and what is left
-behind; it shows nothing about timing or about what the real EC answers.
+sysfs tree. It runs the three live probes the same way: `ec-kbdlight` with
+the gate open, closed and stuck and a token that keeps its value;
+`ec-docklist` with a list that has no end record and a fake USB tree that
+changes during the watch; `bat-log` on a fake EC RAM that shows the battery
+block only once the pack is selected. The fake shows the order of port
+accesses and what is left behind; it shows nothing about timing or about
+what the real EC answers.
 
 `python3 scripts/tests/test-uv.py` runs `uv-probe` and `uv-set` through
 their own `main()` on a fake of MSRs 0x150, 0x194 and 0x198: every refusal,
@@ -303,3 +337,6 @@ version's source, no real failure was seen.
 | `ec/re/ec-mailbox-map.py` | probe | an EC region slice or full dump | nothing | no |
 | `ec/re/ec-closure.py` | probe | an EC region slice or full dump | nothing | no |
 | `ec/re/ec-rcg.py` | probe | an EC region slice or full dump | nothing | no |
+| `ec/live/ec-kbdlight.py` | probe | the mailbox: the gate bit, the token, the illumination level and state | the mailbox; the gate bit of the keyboard's ECE1117 (`gate`), the token's VBAT field and register bit (`token`); with the gate closed the EC resets its illumination state on every read | yes |
+| `ec/live/ec-docklist.py` | probe | the mailbox: the dock record list; sysfs USB with a hub id | the mailbox; the EC rebuilds its record list | yes |
+| `thermal/bat-log.py` | probe | EC RAM through ec_sys | the EC's battery select byte, a log (`log`); loads ec_sys with write support | yes |

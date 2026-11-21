@@ -89,6 +89,12 @@ select = 0x33
 value = 0x34
 names = ["cpu", "skin", "mem", "ngff", "gpu"]
 
+# EC RAM through the ACPI EC: `pack` written to `select` shows that pack in `block`.
+[ec.battery]
+select = 0x03
+pack = 1
+block = [0x10, 0x30]
+
 # RAM words of the power-limit selector, read through the peek.
 [ec.pl]
 power_state = 0x1184DC   # byte 0, 3 = S0
@@ -103,6 +109,9 @@ table_row_name = "table 3 row 35"
 [ec.dock]
 cmd = 0x1C             # op at 0x12 (0 get, 1 set), PID at 0x13..0x16, length at 0x17, data at 0x18, status at 0x11
 
+# The EC's list of 9-byte dock records: `build` fills it, `next` copies one to 0x13..0x1B; both answer 1 at 0x11.
+list = { cmd = 0xEA, build = 0x10, next = 0x11, records = 7 }   # the list ends in a record of 0xFF bytes
+
 [ec.dock.pids]         # PID = [VBAT index, mask, bit in the PD config byte or -1]
 0x6DE = [0x26, 0x10, -1]
 0x612 = [0x19, 0x40, 1]
@@ -110,3 +119,13 @@ cmd = 0x1C             # op at 0x12 (0 get, 1 set), PID at 0x13..0x16, length at
 0x724 = [0x29, 0x01, 3]
 0xA07 = [0x29, 0x18, 4]
 0x412 = [0x29, 0xE0, 5]
+
+# Keyboard illumination: sub at 0x12, status at 0x11. While the gate bit reads 1 every sub answers 0xFF
+# and the EC puts its illumination state back to the defaults.
+[ec.kbd]
+cmd = 0x75
+level = 0x81           # the EC's level byte at 0x13: 0..2 once a state was set
+state = 1              # mode word at 0x13..0x14, triggers 0x15, timeouts 0x16 and 0x1A, a stored byte 0x1F
+mode_words = [0x0001, 0x0040, 0x0100]   # the mode word of level 0, 1, 2
+gate = { cmd = 0xB3, sub = 5, read = 2 }   # bit 1 of ECE1117 register 0x001: 0 or 1 at 0x13 writes it, `read` answers it at 0x11
+token = { cmd = 0x1C, pid = 0x676 }        # a get answers the inverse of ECE1117 register 0x006 bit 4

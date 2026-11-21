@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Harness for the live EC tools on the fake EC: ec/live/ec-fan.py, ec-pl.py, ec-dockcfg.py and thermal/fan-log.py.
+"""Harness for the live EC tools on the fake EC: ec/live/ec-fan.py, ec-pl.py, ec-dockcfg.py, ec-kbdlight.py,
+ec-docklist.py and thermal/fan-log.py, bat-log.py.
 
     python3 scripts/tests/test-ec-live.py
 
 Each tool runs through its own main(). Reads the board file. Writes a lock
-file, a fake DMI file and fan-log's fake sysfs tree and logs in a temp dir it
+file, a fake DMI file, the fake sysfs trees and the logs in a temp dir it
 removes. Opens no device and calls neither systemctl nor modprobe.
 """
 import contextlib
@@ -26,17 +27,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "lib")]
 import board  # noqa: E402
 import ecmailbox  # noqa: E402
+import ecram  # noqa: E402
 import fakeec  # noqa: E402
 
 TOOL = "test-ec-live"
 B = board.load(TOOL)
 EC = B["ec"]
 FAN, PL, DOCK, SENSORS = EC["fan"], EC["pl"], EC["dock"], EC["sensors"]
+KBD, LIST, BAT = EC["kbd"], DOCK["list"], EC["battery"]
 PEEK, CANARY = EC["peek"], EC["canary"]
 PIDS = [int(k, 16) for k in DOCK["pids"]]
 RESTORE = ("w", EC["mailbox"]["idx"], 0)
 CYCLE = [["is-active", "--quiet", "hold.timer"], ["stop", "hold.timer"], ["start", "hold.timer"]]
 ROW = bytes(range(1, 13))
+RECS = [[0] * 9, [0, 1, 0, 0, 0, 6, 0, 0, 0x21], [0xFF] * 9]
 passed = failed = 0
 
 
@@ -63,13 +67,21 @@ def memory():
     return mem
 
 
-def fake(st=None, props=None, mem=None, flip=(), refuse=False, deaf=False, **kw):
-    """The fake EC with every handler the three tools use; st and props are the caller's to inspect."""
+def lit(**kw):
+    """Illumination state for the fake: gate open, level 1, the token reading 1."""
+    return {"gate": 0, "level": 1, "triggers": 3, "timeouts": [10, 0x45], "stored": 0, "bit4": 0, **kw}
+
+
+def fake(st=None, props=None, mem=None, flip=(), refuse=False, deaf=False, kb=None, stuck=False, tokdeaf=False,
+         recs=None, **kw):
+    """The fake EC with every handler the tools use; st, props and kb are the caller's to inspect."""
     st = {"rpm": 2290, "loop_off": False, "mode": 4, "raw": [92, 107]} if st is None else st
     props = {p: 0 for p in PIDS} if props is None else props
     return fakeec.FakeEC(EC, {PEEK["cmd"]: fakeec.memory(PEEK, mem or memory(), flip),
-                              DOCK["cmd"]: fakeec.properties(props),
-                              **fakeec.fan(FAN, st, refuse, deaf)}, **kw)
+                              LIST["cmd"]: fakeec.docklist(LIST, recs or RECS),
+                              **fakeec.fan(FAN, st, refuse, deaf),
+                              **fakeec.kbd(KBD, lit() if kb is None else kb, fakeec.properties(props), stuck, tokdeaf)},
+                         **kw)
 
 
 class Run:
@@ -129,7 +141,8 @@ def common(tmp, mod, good):
     name = mod.TOOL
     r = Run(tmp, mod, [], fake())
     check(f"{name}: no arguments: usage on stderr, exit 2, no port access",
-          r.rc == 2 and f"{name} [--lock" in r.err and not r.out and not r.f.trace and not r.calls, (r.rc, r.err))
+          r.rc == 2 and name in r.err and "[--lock" in r.err and not r.out and not r.f.trace and not r.calls,
+          (r.rc, r.err))
     r = Run(tmp, mod, ["nosuch"], fake())
     check(f"{name}: unknown argument: usage, exit 2, no port access", r.rc == 2 and not r.f.trace, (r.rc, r.err))
     r = Run(tmp, mod, good + ["extra"], fake())
@@ -358,7 +371,7 @@ def test_fanlog(tmp):
 
     def ram(polls=()):
         r = fakeec.FakeRam(SENSORS, temps, polls)
-        fl.Ram = lambda: r
+        ecram.Ram = lambda: r
         return r
 
     zone = os.path.join(d, "th", "thermal_zone1")
@@ -371,7 +384,7 @@ def test_fanlog(tmp):
     put(os.path.join(d, "write_support"), "Y")
     os.makedirs(os.path.join(d, "none"))
     fl.ZONES, fl.SUPPLY = os.path.join(d, "th"), os.path.join(d, "ps")
-    fl.BIOS, fl.EC_SYS = os.path.join(d, "bios"), os.path.join(d, "write_support")
+    fl.BIOS, ecram.WRITE_SUPPORT = os.path.join(d, "bios"), os.path.join(d, "write_support")
     try:
         ram()
         common(tmp, fl, ["once"])
@@ -418,11 +431,11 @@ def test_fanlog(tmp):
               and not r.f.trace and not r.calls, (r.rc, r.err))
         fl.ZONES = os.path.join(d, "th")
 
-        put(fl.EC_SYS, "N")
+        put(ecram.WRITE_SUPPORT, "N")
         r = Run(tmp, fl, ["once"], fake())
         check("fan-log once, ec_sys loaded without write support: unloaded and loaded with it",
               r.rc is None and r.probes == [["-r", "ec_sys"], ["ec_sys", "write_support=1"]], (r.rc, r.probes))
-        fl.EC_SYS = os.path.join(d, "none", "write_support")
+        ecram.WRITE_SUPPORT = os.path.join(d, "none", "write_support")
         r = Run(tmp, fl, ["once"], fake())
         check("fan-log once, ec_sys not loaded: loaded with write support, no unload",
               r.rc is None and r.probes == [["ec_sys", "write_support=1"]], (r.rc, r.probes))
@@ -431,8 +444,8 @@ def test_fanlog(tmp):
         check("fan-log once, modprobe fails: STOPPED, EC RAM never touched",
               r.rc == 1 and r.lines == ["fan-log: STOPPED: modprobe ec_sys write_support=1 failed; mailbox index back at 0"]
               and not m.trace and r.clean(), (r.rc, r.out))
-        fl.EC_SYS = os.path.join(d, "write_support")
-        put(fl.EC_SYS, "Y")
+        ecram.WRITE_SUPPORT = os.path.join(d, "write_support")
+        put(ecram.WRITE_SUPPORT, "Y")
 
         out = os.path.join(d, "a.log")
         for argv in (["log"], ["log", out, "0"], ["log", out, "soon"], ["log", out, "5", "6"]):
@@ -503,6 +516,309 @@ def test_fanlog(tmp):
         shutil.rmtree(d)
 
 
+def test_kbdlight(tmp):
+    kl = load("ec-kbdlight")
+    common(tmp, kl, ["show"])
+    g, t, pid = KBD["gate"], KBD["token"], KBD["token"]["pid"]
+    reads = [(g["cmd"], [g["sub"], g["read"]]), (t["cmd"], [0, pid & 0xFF, pid >> 8, 0, 0, 1, 0]),
+             (KBD["cmd"], [KBD["level"]]), (KBD["cmd"], [KBD["state"]])]
+
+    def short(r):
+        """(command, the argument bytes the tool wrote) per command after the gate."""
+        return [(c, w[:len(a)]) for (c, w), (_, a) in zip(r.cmds(), want)]
+
+    want = reads
+    kb = lit()
+    r = Run(tmp, kl, ["show"], fake(kb=kb))
+    check("ec-kbdlight show: the gate, the token, the level, the state decoded and raw; no OK line, exit 0",
+          r.rc is None and r.clean() and r.lines == [
+              "gate: 0x00 (1 = illumination commands and the key refused)",
+              "token 0x0676: status 0x00 value 0x01",
+              "level: status 0x00 level 1",
+              "state: status 0x00 mode word 0x0040 (level 1) triggers 0x03 timeouts 10 s / 5 min stored byte 0x00",
+              "state raw 0x11..0x1f: 00 00 40 00 03 0a 00 00 00 45 00 00 00 00 00"], (r.rc, r.lines, r.err))
+    check("ec-kbdlight show: four commands, none of them a write; the EC's state as it was",
+          len(r.cmds()) == 4 and short(r) == reads and kb == lit(), (r.cmds(), kb))
+
+    kb = lit(level=2, timeouts=[0xC1, 0x82])
+    r = Run(tmp, kl, ["show"], fake(kb=kb))
+    check("ec-kbdlight show: a timeout byte of the fourth unit is `?`, hours are h",
+          r.rc is None and r.lines[3].startswith("state: status 0x00 mode word 0x0100 (level 2)")
+          and " timeouts ? / 2 h " in r.lines[3], r.lines)
+
+    kb = lit(gate=1, level=2)
+    r = Run(tmp, kl, ["show"], fake(kb=kb))
+    check("ec-kbdlight show, the gate bit reads 1: the two refusals with no level and no state decoded, exit 0",
+          r.rc is None and r.clean() and r.lines[0].startswith("gate: 0x01 ") and r.lines[2:] == [
+              "level: status 0xff", "state: status 0xff",
+              "state raw 0x11..0x1f: ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00"], (r.rc, r.lines))
+    check("ec-kbdlight show, the gate bit reads 1: the fake's level went to 0, as the docstring says of the EC",
+          kb["level"] == 0, kb)
+
+    want = [(g["cmd"], [g["sub"], 0])] + reads
+    kb = lit(gate=1)
+    r = Run(tmp, kl, ["gate", "0"], fake(kb=kb))
+    check("ec-kbdlight gate 0: the write first, then the four reads; OK last",
+          r.rc is None and r.clean() and len(r.cmds()) == 5 and short(r) == want and kb["gate"] == 0
+          and r.lines[0] == "gate written: 0" and r.lines[-1] == "ec-kbdlight: OK gate reads 0", (r.rc, r.lines, r.cmds()))
+    kb = lit(gate=1)
+    r = Run(tmp, kl, ["gate", "0"], fake(kb=kb, stuck=True))
+    check("ec-kbdlight gate 0, the bit stays 1: the reads printed, STOPPED last, exit 1",
+          r.rc == 1 and r.clean() and len(r.lines) == 7
+          and r.lines[-1].startswith("ec-kbdlight: STOPPED: the gate reads 0x01 after the write of 0"), (r.rc, r.lines))
+
+    want = [(t["cmd"], [1, pid & 0xFF, pid >> 8, 0, 0, 1, 0])] + reads
+    kb = lit()
+    r = Run(tmp, kl, ["token", "0"], fake(kb=kb))
+    check("ec-kbdlight token 0: the set with the value at 0x18, then the four reads; OK last",
+          r.rc is None and r.clean() and len(r.cmds()) == 5 and short(r) == want and kb["bit4"] == 1
+          and r.lines[0] == "token set to 0: status 0x00" and r.lines[2] == "token 0x0676: status 0x00 value 0x00"
+          and r.lines[-1] == "ec-kbdlight: OK token reads 0", (r.rc, r.lines, r.cmds()))
+    kb = lit(bit4=1)
+    r = Run(tmp, kl, ["token", "1"], fake(kb=kb, tokdeaf=True))
+    check("ec-kbdlight token 1, the token keeps reading 0: STOPPED last, exit 1",
+          r.rc == 1 and r.clean()
+          and r.lines[-1].startswith("ec-kbdlight: STOPPED: the set of 1 got status 0x00 and the token reads 0x00"),
+          (r.rc, r.lines))
+
+    for argv in (["gate"], ["gate", "2"], ["token", "on"], ["set676", "1"]):
+        r = Run(tmp, kl, argv, fake())
+        check(f"ec-kbdlight {' '.join(argv)}: usage, exit 2, no port access", r.rc == 2 and not r.f.trace, (r.rc, r.err))
+
+    ecmailbox.BUSY_S, keep = 0.05, ecmailbox.BUSY_S
+    r = Run(tmp, kl, ["gate", "1"], fake(never={g["cmd"]}))
+    ecmailbox.BUSY_S = keep
+    check("ec-kbdlight gate 1, the EC never takes the write: STOPPED, nothing sent after it",
+          r.rc == 1 and r.clean() and len(r.cmds()) == 1
+          and r.lines == [f"ec-kbdlight: STOPPED: cmd {g['cmd']:#04x}: EC busy after 0.05 s; mailbox index back at 0"],
+          (r.rc, r.lines))
+
+
+def test_docklist(tmp):
+    dl = load("ec-docklist")
+    common(tmp, dl, ["list"])
+    c, build, nxt = LIST["cmd"], LIST["build"], LIST["next"]
+    d = os.path.join(tmp, "usb")
+
+    def dev(name, vid, pid):
+        os.makedirs(os.path.join(d, name))
+        for leaf, text in (("idVendor", vid), ("idProduct", pid)):
+            with open(os.path.join(d, name, leaf), "w") as f:
+                f.write(text + "\n")
+
+    def subs(r):
+        return [(k, w[0]) for k, w in r.cmds()]
+
+    r = Run(tmp, dl, ["list"], fake())
+    check("ec-docklist list: the build with its time and status, each record, done last; exit 0",
+          r.rc is None and r.clean() and len(r.lines) == 5
+          and r.lines[0].startswith("build: ") and r.lines[0].endswith(" ms, status 0x01")
+          and r.lines[1:] == ["record 0: status 0x01  00 00 00 00 00 00 00 00 00",
+                              "record 1: status 0x01  00 01 00 00 00 06 00 00 21",
+                              "record 2: status 0x01  ff ff ff ff ff ff ff ff ff",
+                              "ec-docklist: done, 2 records ahead of the end record"], (r.rc, r.lines, r.err))
+    check("ec-docklist list: one build, a read per record up to the end record, no other command",
+          subs(r) == [(c, build)] + [(c, nxt)] * 3, subs(r))
+
+    r = Run(tmp, dl, ["list"], fake(recs=[[0] * 9, [2, 0, 2, 4, 0, 1, 1, 0, 0x16]]))
+    check("ec-docklist list, no end record: the board file's count of reads, then STOPPED; exit 1",
+          r.rc == 1 and r.clean() and subs(r) == [(c, build)] + [(c, nxt)] * LIST["records"]
+          and r.lines[-1].startswith(f"ec-docklist: STOPPED: no record of 0xFF bytes among {LIST['records']}"),
+          (r.rc, r.lines, subs(r)))
+
+    ecmailbox.BUSY_S, keep = 0.05, ecmailbox.BUSY_S
+    busy, dl.BUSY_S = dl.BUSY_S, 0.05
+    r = Run(tmp, dl, ["list"], fake(never={c}))
+    ecmailbox.BUSY_S, dl.BUSY_S = keep, busy
+    check("ec-docklist list, the EC never finishes the build: STOPPED, no record read",
+          r.rc == 1 and r.clean() and subs(r) == [(c, build)]
+          and r.lines == [f"ec-docklist: STOPPED: cmd {c:#04x}: EC busy after 0.05 s; mailbox index back at 0"],
+          (r.rc, r.lines))
+
+    for argv in (["list", "0BDA:5413"], ["list", "5413"], ["show"]):
+        r = Run(tmp, dl, argv, fake())
+        check(f"ec-docklist {' '.join(argv)}: usage, exit 2, no port access", r.rc == 2 and not r.f.trace, (r.rc, r.err))
+
+    dev("usb3", "1d6b", "0002")
+    dev("3-2.3", "0bda", "5413")
+    dev("3-2.3.5", "0bda", "b06f")
+    os.makedirs(os.path.join(d, "3-2.3.5:1.0"))
+    dl.USB = d
+    try:
+        f = fake()
+        waits = []
+
+        def tick(s):
+            waits.append((f.trace[-1], locked(tmp)))
+            if len(waits) == 3:
+                dev("3-2.3.1", "0bda", "8153")
+            if len(waits) == 7:
+                shutil.rmtree(os.path.join(d, "3-2.3.5"))
+
+        r = Run(tmp, dl, ["list", "0bda:5413"], f, sleep=tick)
+        check("ec-docklist list <hub>: the hub's devices first, interfaces left out; the changes with their second; "
+              "the hub again, then done",
+              r.rc is None and r.clean() and r.lines[0] == "hub 0bda:5413: 3-2.3.5 0bda:b06f"
+              and r.lines[5:] == ["+ 3 s: 3-2.3.1 0bda:8153 appeared", "+ 7 s: 3-2.3.5 0bda:b06f gone",
+                                  "hub after 30 s: 3-2.3.1 0bda:8153",
+                                  "ec-docklist: done, 2 records ahead of the end record"], (r.rc, r.lines, r.err))
+        check("ec-docklist list <hub>: 30 waits of the watch, index at 0 and the lock free in each",
+              len(waits) == dl.WATCH_S and all(w == (RESTORE, False) for w in waits), waits[:3])
+
+        r = Run(tmp, dl, ["list", "dead:beef"], fake())
+        check("ec-docklist list <hub>, no such hub: said before and after, the records still read, exit 0",
+              r.rc is None and r.clean() and r.lines[0] == "hub dead:beef: not there"
+              and r.lines[-2] == "hub after 30 s: not there" and subs(r) == [(c, build)] + [(c, nxt)] * 3,
+              (r.rc, r.lines))
+
+        shutil.rmtree(os.path.join(d, "3-2.3.1"))
+        r = Run(tmp, dl, ["list", "0bda:5413"], fake())
+        check("ec-docklist list <hub>, a hub with nothing below it: `no children`",
+              r.rc is None and r.lines[0] == "hub 0bda:5413: no children"
+              and r.lines[-2] == "hub after 30 s: no children", r.lines)
+    finally:
+        shutil.rmtree(d)
+
+
+def test_batlog(tmp):
+    bl = load("bat-log", "thermal")
+    d = os.path.join(tmp, "bl")
+    sel, pack, (lo, hi) = BAT["select"], BAT["pack"], BAT["block"]
+    image = bytearray(ecram.SIZE)
+    image[lo + 10:lo + 12] = (2981).to_bytes(2, "little")
+    image[0x80:0x82] = (3031).to_bytes(2, "little")
+    os.makedirs(d)
+    ecram.WRITE_SUPPORT = os.path.join(d, "write_support")
+
+    def support(text):
+        with open(ecram.WRITE_SUPPORT, "w") as f:
+            f.write(text + "\n")
+
+    def ram(img=image):
+        m = fakeec.FakeBattery(BAT, img)
+        ecram.Ram = lambda: m
+        return m
+
+    def run(argv, **kw):
+        return Run(tmp, bl, argv, fake(), serial=False, **kw)
+
+    try:
+        support("Y")
+        m = ram()
+        for argv in ([], ["once", "more"], ["log"], ["nosuch"]):
+            r = run(argv)
+            check(f"bat-log {' '.join(argv) or '(no arguments)'}: usage on stderr, exit 2, EC RAM not opened",
+                  r.rc == 2 and "bat-log.py once" in r.err and not r.out and not m.trace, (r.rc, r.err))
+        r = run(["once"], euid=1000)
+        check("bat-log once, not root: not started, EC RAM not opened, no modprobe",
+              r.rc == 1 and r.err.startswith("bat-log: not started, EC RAM through ec_sys needs root")
+              and not m.trace and not r.probes, (r.rc, r.err))
+        r = run(["once"], dmi="Latitude 5580")
+        check("bat-log once, another machine: not started, EC RAM not opened",
+              r.rc == 1 and r.err.startswith("bat-log: not started, this machine is") and not m.trace, (r.rc, r.err))
+        r = run(["once"], env={"BOARD": "nosuchboard"})
+        check("bat-log once, BOARD without a file: not started, EC RAM not opened",
+              r.rc == 1 and "no board file" in r.err and not m.trace, (r.rc, r.err))
+
+        r = run(["once"])
+        check("bat-log once: the block and every word in range with its offset and degrees; exit 0",
+              r.rc is None and not r.err and r.lines == [
+                  f"block {lo:#04x}..{hi - 1:#04x}: " + bytes(image[lo:hi]).hex(" "),
+                  f"candidates: {lo + 10:#04x} = 2981 (25.0 C), 0x80 = 3031 (30.0 C)"], (r.rc, r.lines, r.err))
+        check("bat-log once: the pack selected, then one read of EC RAM; ec_sys left as it is; the mailbox not touched",
+              m.trace == [("w", sel, pack), ("dump",)] and not r.probes and not r.f.trace and not r.calls,
+              (m.trace, r.probes))
+
+        m = ram(bytearray(ecram.SIZE))
+        r = run(["once"])
+        check("bat-log once, no word in range: `candidates: none`, exit 0",
+              r.rc is None and r.lines[-1] == "candidates: none", (r.rc, r.lines))
+        for w, said in ((2899, False), (2900, True), (3400, True), (3401, False)):
+            img = bytearray(ecram.SIZE)
+            img[0x40:0x42] = w.to_bytes(2, "little")
+            ram(img)
+            r = run(["once"])
+            check(f"bat-log once: a word of {w} is {'a' if said else 'no'} candidate",
+                  r.rc is None and (r.lines[-1] != "candidates: none") == said, r.lines)
+
+        support("N")
+        m = ram()
+        r = run(["once"])
+        check("bat-log once, ec_sys loaded without write support: unloaded, loaded with it, then the read",
+              r.rc is None and r.probes == [["-r", "ec_sys"], ["ec_sys", "write_support=1"]] and len(m.trace) == 2,
+              (r.rc, r.probes))
+        m = ram()
+        r = run(["once"], modprobe_rc=1)
+        check("bat-log once, modprobe fails: STOPPED last, exit 1, EC RAM not opened",
+              r.rc == 1 and r.lines == ["bat-log: STOPPED: modprobe ec_sys write_support=1 failed"] and not m.trace,
+              (r.rc, r.lines))
+        os.remove(ecram.WRITE_SUPPORT)
+        m = ram()
+        r = run(["once"])
+        check("bat-log once, ec_sys not loaded: loaded with write support, nothing unloaded",
+              r.rc is None and r.probes == [["ec_sys", "write_support=1"]], (r.rc, r.probes))
+        support("Y")
+
+        out = os.path.join(d, "a.log")
+        for argv in (["log", out, "0"], ["log", out, "soon"], ["log", out, "5", "6"]):
+            m = ram()
+            r = run(argv)
+            check(f"bat-log log <file> {' '.join(argv[2:])}: usage, exit 2, no file, EC RAM not opened",
+                  r.rc == 2 and not m.trace and not os.path.exists(out), (r.rc, r.err))
+        for path in (ecram.WRITE_SUPPORT, os.path.join(d, "nodir", "a.log")):
+            m = ram()
+            r = run(["log", path])
+            check(f"bat-log log {os.path.relpath(path, d)}: not started, EC RAM not opened",
+                  r.rc == 1 and r.err.startswith(f"bat-log: not started, {path} exists or its directory does not")
+                  and not m.trace, (r.rc, r.err))
+
+        m = ram()
+        waits = []
+
+        def wait(s):
+            if s != bl.SETTLE_S:
+                waits.append(s)
+
+        r = run(["log", out, "25"], sleep=wait)
+        with open(out) as fh:
+            saved = fh.read().splitlines()
+        shown = dict(enumerate(image))
+        shown[sel] = pack
+        row = "0 " + bytes(shown[i] for i in range(ecram.SIZE)).hex()
+        check("bat-log log 25: a sample at 0, 10 and 20 s, each the seconds and 256 bytes; done last, exit 0",
+              r.rc is None and not r.err and r.lines == [f"bat-log: done, 3 samples in {out}"] and saved == [row] * 3,
+              (r.rc, r.lines, saved[:1]))
+        check("bat-log log: the pack selected before every read; two waits to the 10 s grid",
+              m.trace == [("w", sel, pack), ("dump",)] * 3 and len(waits) == 2 and 9 < waits[0] <= 10
+              and 19 < waits[1] <= 20, (m.trace, waits))
+
+        def interrupt(s):
+            if s != bl.SETTLE_S:
+                raise KeyboardInterrupt
+
+        out = os.path.join(d, "b.log")
+        ram()
+        r = run(["log", out], sleep=interrupt)
+        check("bat-log log, Ctrl-C in the first wait: done with one sample, exit 0",
+              r.rc is None and r.raised is None and r.lines == [f"bat-log: done, 1 samples in {out}"], (r.rc, r.lines))
+
+        class Gone(fakeec.FakeBattery):
+            def dump(self):
+                if len(self.trace) > 2:
+                    raise OSError(5, "Input/output error")
+                return super().dump()
+
+        out = os.path.join(d, "c.log")
+        m = Gone(BAT, image)
+        ecram.Ram = lambda: m
+        r = run(["log", out])
+        check("bat-log log, EC RAM stops answering: STOPPED names the samples left in the file, exit 1",
+              r.rc == 1 and len(r.lines) == 1 and r.lines[0].startswith("bat-log: STOPPED: ")
+              and r.lines[0].endswith(f"; 1 samples stay in {out}"), (r.rc, r.lines))
+    finally:
+        shutil.rmtree(d)
+
+
 def main():
     if len(sys.argv) != 1:
         print(__doc__.strip(), file=sys.stderr)
@@ -513,6 +829,9 @@ def main():
         test_dockcfg(tmp)
         test_fan(tmp)
         test_fanlog(tmp)
+        test_kbdlight(tmp)
+        test_docklist(tmp)
+        test_batlog(tmp)
     finally:
         for name in ("dmi", os.path.join("run", "lock")):
             with contextlib.suppress(FileNotFoundError):

@@ -23,7 +23,6 @@ import datetime
 import glob
 import os
 import signal
-import subprocess
 import sys
 import time
 
@@ -33,6 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import board  # noqa: E402
 import ecfan  # noqa: E402
 import ecmailbox  # noqa: E402
+import ecram  # noqa: E402
 
 TOOL = "fan-log"
 STEP_S = 5
@@ -41,21 +41,6 @@ TRIES = 3
 ZONES = "/sys/class/thermal"
 SUPPLY = "/sys/class/power_supply"
 BIOS = "/sys/class/dmi/id/bios_version"
-EC_IO = "/sys/kernel/debug/ec/ec0/io"
-EC_SYS = "/sys/module/ec_sys/parameters/write_support"
-
-
-class Ram:
-    """EC RAM through ec_sys."""
-
-    def __init__(self):
-        self.fd = os.open(EC_IO, os.O_RDWR)
-
-    def wr(self, off, v):
-        os.pwrite(self.fd, bytes([v]), off)
-
-    def rd(self, off):
-        return os.pread(self.fd, 1, off)[0]
 
 
 def text(path):
@@ -71,16 +56,6 @@ def pkg_zone():
         if text(os.path.join(z, "type")) == "x86_pkg_temp":
             return os.path.join(z, "temp")
     return None
-
-
-def ec_sys():
-    have = text(EC_SYS)
-    if have == "Y":
-        return
-    if have is not None:
-        subprocess.run(["modprobe", "-r", "ec_sys"])
-    if subprocess.run(["modprobe", "ec_sys", "write_support=1"]).returncode:
-        raise ecmailbox.Stopped("modprobe ec_sys write_support=1 failed")
 
 
 def sensor(ram, s, n):
@@ -167,8 +142,8 @@ def main():
         sys.exit(f"{TOOL}: not started, {out} exists or its directory does not")
 
     with ecmailbox.session(TOOL, b, lock, timer) as mb:
-        ec_sys()
-        ram = Ram()
+        ecram.writable()
+        ram = ecram.Ram()
         if out:
             signal.signal(signal.SIGTERM, interrupt)
             n = log(mb, ram, b, zone, out, secs)
