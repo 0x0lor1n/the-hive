@@ -144,6 +144,16 @@
   ec-digest = ecTool "ec-digest";
   ec-kvlog = ecTool "ec-kvlog";
 
+  ecLive = name:
+    pkgs.writeShellApplication {
+      inherit name;
+      runtimeInputs = [pkgs.python3 pkgs.systemd];
+      text = ''exec python3 ${./scripts}/ec/live/${name}.py "$@"'';
+    };
+  ec-fan = ecLive "ec-fan";
+  ec-pl = ecLive "ec-pl";
+  ec-dockcfg = ecLive "ec-dockcfg";
+
   ec-pl-build = pkgs.writeShellApplication {
     name = "ec-pl-build";
     runtimeInputs = with pkgs; [git coreutils diffutils gawk gnugrep flashrom python3 ec-tables ec-digest];
@@ -354,6 +364,9 @@ in {
       ec-digest
       ec-kvlog
       ec-pl-build
+      ec-fan
+      ec-pl
+      ec-dockcfg
       bench
       dev
       alejandra
@@ -374,6 +387,7 @@ in {
       echo "  ec-tables | ec-digest             EC image: power-limit and fan tables, the two digests (no arguments = usage)"
       echo "  ec-kvlog <image>..                the EC's own key-value log records, per bank"
       echo "  ec-pl-build                       EC slice with new PL1 / PL2 from this session's dump + rollback slice"
+      echo "  ec-fan | ec-pl | ec-dockcfg       live EC over its mailbox, root: fan and thermal mode, the loaded power-limit row, dock config"
       echo "  as root: sudo --preserve-env=BOARD,WINTERMUTE_ROOT <command>"
       echo "  coreboot src: \$COREBOOT_SRC (read-only; cp -r to work on it)"
       echo "  deguard src:  \$DEGUARD_SRC (read-only; generatedelta.py / finalimage.py for phase D)"

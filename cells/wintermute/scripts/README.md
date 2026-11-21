@@ -3,10 +3,18 @@
 What runs on an EC image, on a live board, or on a bench log. Nothing here is
 called by the build; the devshell wraps the commands, the rest is run by path.
 
+The first reader of this tree is an AI agent working for whoever researches
+the board. We tried to keep the code readable for a person too, but where the
+two pull apart the agent wins: a header that states what a tool reads and
+writes, one verdict line with a matching exit code, no board value in a tool
+body.
+
 ## Layout
 
     ec/          EC image tools: the two digests, the power-limit and fan
                  tables, the key-value log, the region slice build
+    ec/live/     EC tools for a running board, over the host mailbox: fan
+                 and thermal mode, the loaded power-limit row, dock config
     lib/         shared: the board file reader and the two gates
                  (`board.py`), the EC mailbox session (`ecmailbox.py`)
     boards/      one data file per board, `boards/$BOARD.toml`
@@ -15,9 +23,9 @@ called by the build; the devshell wraps the commands, the rest is run by path.
 A board is selected by `BOARD` the way `recon/$BOARD/` already is (default
 `xeon`). A `BOARD` with no data file is a refusal. Only `xeon` has one.
 
-The live-board probes (EC mailbox, dock, charge hold), the thermal log
-readers and their harnesses still live outside the checkout; they move here
-under the same contract, one at a time, with a harness each.
+The other live-board probes (keyboard backlight, dock, charge hold), the
+thermal log readers and their harnesses still live outside the checkout;
+they move here under the same contract, one at a time, with a harness each.
 
 ## Two classes
 
@@ -72,7 +80,7 @@ the fan patches, the 45 W patch, each with the flash it went on. `ec-tables`
 edits an image whose payload is mid-change and gates on the header only;
 `ec-digest check` names the payload it recognises.
 
-A live tool (none in the checkout yet) checks `/sys/class/dmi/id/product_name`
+A live tool checks `/sys/class/dmi/id/product_name`
 and then the EC canary: a mailbox peek of one address whose value the board
 file holds. A wrong canary means the peek command is not the one this EC
 answers, and nothing more is sent.
@@ -100,6 +108,14 @@ default, for a machine where something else uses the mailbox on a schedule:
     --lock <file>    flock it for the run; the other user takes the same lock
     --timer <unit>   stop the unit for the run, start it again if it was active
 
+What became of the unit is one line on stderr, so stdout stays the tool's
+own. A unit that does not start again is a `STOPPED`.
+
+`ec-fan set` switches the EC's own fan loop off: nothing answers a rising
+temperature until `ec-fan auto`. A `set` that fails or is interrupted asks
+for the loop back first and says whether it got it: in the `STOPPED` line,
+or on stderr ahead of the interrupt.
+
 ## The board file
 
 `boards/<name>.toml`, everything the tools know about one board:
@@ -110,6 +126,10 @@ default, for a machine where something else uses the mailbox on a schedule:
            quiet_cpu, mailbox = {idx, data}, peek = {cmd, sub, base},
            canary = {va, value}
     [ec.payloads]   sha256 = "what, flashed when"
+    [ec.fan]   cmd and its sub-codes, the explicit-rpm class, the rpm range,
+               loop = {cmd, on, off, state}, mode = {cmd, get, set}, modes
+    [ec.pl]    the RAM words `ec-pl` peeks, and the table row they mirror
+    [ec.dock]  cmd; pids: PID = [VBAT index, mask, PD config bit]
 
 ## Harnesses
 
@@ -130,6 +150,13 @@ trigger. `python3 scripts/tests/test-ecmailbox.py` runs the session on it:
 each refusal, each stop, and that the last port access of every run is the
 index restore. It opens no device and needs no root.
 
+`python3 scripts/tests/test-ec-live.py` runs `ec-fan`, `ec-pl` and
+`ec-dockcfg` through their own `main()` on the same fake: every refusal, a
+set the EC refuses or ignores, an EC that never takes the fan target or the
+loop switch, Ctrl-C during a fan hold. The fake shows the order of port
+accesses and what is left behind; it shows nothing about timing or about
+what the real EC answers.
+
 ## Tools
 
 | tool | class | reads | writes | root |
@@ -138,3 +165,6 @@ index restore. It opens no device and needs no root.
 | `ec-tables` | command | an EC region slice or full dump | table rows / fan steps in place (`pl-set`, `fan-set`, `patch`) | no |
 | `ec-kvlog` | command | full dumps or EC region slices | nothing | no |
 | `ec-pl-build` | command | the clip session's dump, the last slice written | `recon/$BOARD/ec-pre<n>.bin`, `ec-<n>-pl<W>.bin`, copies in the archive | no |
+| `ec-fan` | command | the mailbox: tach, fan loop state, thermal mode | the mailbox; fan target and loop switch (`set`, `auto`), the mode byte in VBAT RAM (`mode <name>`) | yes |
+| `ec-pl` | command | EC memory through the mailbox peek, the words of `[ec.pl]` | the mailbox | yes |
+| `ec-dockcfg` | command | the mailbox: the dock-config properties | the mailbox; one field of VBAT RAM (`set`) | yes |

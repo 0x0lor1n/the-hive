@@ -8,7 +8,7 @@ what the previous command left there.
 
 Imported by the live tools; no command line. Reads the DMI product name and
 /dev/port. Writes the mailbox; stops the unit given as timer for the run and
-starts it again if it was active.
+starts it again if it was active, with one line on stderr saying which.
 """
 import contextlib
 import fcntl
@@ -131,7 +131,7 @@ def session(tool, b, lock=None, timer=None, peekable=()):
         was_active = subprocess.run(["systemctl", "is-active", "--quiet", timer]).returncode == 0
         if subprocess.run(["systemctl", "stop", timer]).returncode:
             sys.exit(f"{tool}: not started, systemctl stop {timer} failed")
-    why, idle = None, ""
+    why, idle, left = None, "", None
     try:
         with held(lock):
             mb = Mailbox(b["ec"], Port(), peekable)
@@ -145,9 +145,13 @@ def session(tool, b, lock=None, timer=None, peekable=()):
         why = e
     finally:
         if timer:
+            note = "was not active, left stopped"
             if was_active:
-                subprocess.run(["systemctl", "start", timer], check=True)
-            print(f"{timer}: {'started again' if was_active else 'was not active, left stopped'}")
-    if why:
-        print(f"{tool}: STOPPED: {why}{idle}", flush=True)
+                note = "started again"
+                if subprocess.run(["systemctl", "start", timer]).returncode:
+                    note = left = "could not be started again, it is left stopped"
+            print(f"{timer}: {note}", file=sys.stderr)
+    if why or left:
+        said = "; ".join(str(x) for x in (why, left and f"{timer} {left}") if x)
+        print(f"{tool}: STOPPED: {said}{idle}", flush=True)
         sys.exit(1)

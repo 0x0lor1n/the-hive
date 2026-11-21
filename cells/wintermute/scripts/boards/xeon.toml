@@ -29,3 +29,38 @@ fced1fc9cb617c7740ac44e04eac2425f4f96fc24fce229e9a294db559b3caa4 = "stock"
 747b89198a856a0001036110120c287d693cd17470bca54a87c1090dbdfa411b = "quiet CPU curve, flashed 2026-10-31"
 92b62e04638d9e8b2a98ef29ab7181c90bc309215021a268dd7486c245efb0ef = "quiet curves, memory and M.2 from 48 C, flashed 2026-11-01"
 a3a6fec674cdf354a1566ab7080f36554237524a9b6577aac6d29f766c7c57a2 = "45 / 45 W rows on the quiet curves, flash #51"
+
+# Fan block: sub at 0x12 and 0 at 0x13 on every call, reply at 0x12..0x13.
+[ec.fan]
+cmd = 0x2E
+state = 0              # 0 stopped, 1 up to 3699 rpm, 2 above
+target = 1             # class at 0x14, rpm at 0x15..0x16
+tach = 2
+raw = 0x10             # fan block registers 0x01 and 0x0F; 0x0F is the tach count's high byte
+explicit = 0x83        # the class that takes the rpm
+rpm = [1000, 6000]     # below 1000 the EC stops the fan; 6000 is the top of its class table
+loop = { cmd = 0xFA, on = 3, off = 4, state = 0xFF }   # the EC's own fan loop; state: bit 1 at 0x11 = off
+mode = { cmd = 0xA6, get = 0, set = 1 }                # get: 1 << mode at 0x11; set: the mask at 0x13
+modes = ["balanced", "cool-bottom", "quiet", "performance"]
+
+# RAM words of the power-limit selector, read through the peek.
+[ec.pl]
+power_state = 0x1184DC   # byte 0, 3 = S0
+adapter = 0x118098       # bytes 2..3 = adapter W
+reasons = 0x118EC4       # byte 0 decay floor, byte 1 state machine, bytes 2..3 reason mask
+cached_row = 0x118EC8    # the 12-byte row the selector last loaded
+ramp = 0x1183A0          # battery ramp pair, two u16
+table_row = 0xF2ED4      # the same row in the table it came from
+table_row_name = "table 3 row 35"
+
+# Properties the EC builds the PD controller's dock config from; VBAT RAM, zero after the coin cell was out.
+[ec.dock]
+cmd = 0x1C             # op at 0x12 (0 get, 1 set), PID at 0x13..0x16, length at 0x17, data at 0x18, status at 0x11
+
+[ec.dock.pids]         # PID = [VBAT index, mask, bit in the PD config byte or -1]
+0x6DE = [0x26, 0x10, -1]
+0x612 = [0x19, 0x40, 1]
+0x6A9 = [0x29, 0x02, 2]
+0x724 = [0x29, 0x01, 3]
+0xA07 = [0x29, 0x18, 4]
+0x412 = [0x29, 0xE0, 5]

@@ -43,13 +43,13 @@ def fake(mem=None, **kw):
                               PROP: fakeec.properties({PID: 0x40})}, **kw)
 
 
-def run(tmp, body, f, euid=0, dmi=None, lock=True, timer="hold.timer", active=True, stop_rc=0, peekable=(WORD,)):
+def run(tmp, body, f, euid=0, dmi=None, lock=True, timer="hold.timer", active=True, stop_rc=0, start_rc=0, peekable=(WORD,)):
     """One session around body(mb). Returns (exit code or None, stdout, stderr, systemctl argvs)."""
     calls = []
 
     def systemctl(argv, **_):
         calls.append(argv[1:])
-        rc = {"is-active": 0 if active else 3, "stop": stop_rc}.get(argv[1], 0)
+        rc = {"is-active": 0 if active else 3, "stop": stop_rc, "start": start_rc}[argv[1]]
         return types.SimpleNamespace(returncode=rc)
 
     with open(os.path.join(tmp, "dmi"), "w") as d:
@@ -95,12 +95,13 @@ def main():
             got["locked"] = True
 
     rc, out, err, calls = run(tmp, good, f)
-    check("good run: no exit, nothing on stderr", rc is None and not err, (rc, err))
+    check("good run: no exit, nothing on stdout", rc is None and not out, (rc, out))
     check("good run: canary twice, the word twice, two property commands",
           cmds(f) == [PEEK["cmd"]] * 4 + [PROP] * 2, cmds(f))
     check("good run: replies", got == {"word": 0x2B231400, "get": [0, 0x40], "set": [0, 0x55], "locked": True}, got)
     check("good run: last port access puts the index at 0", f.trace[-1] == restore, f.trace[-1])
-    check("good run: timer stopped, started again", calls == cycle and out == "hold.timer: started again\n", (calls, out))
+    check("good run: timer stopped, started again, said on stderr",
+          calls == cycle and err == "hold.timer: started again\n", (calls, err))
 
     f = fake()
     rc, out, err, calls = run(tmp, lambda mb: None, f, euid=1000)
@@ -181,19 +182,34 @@ def main():
     f = fake()
     rc, out, err, calls = run(tmp, refuses, f)
     check("the tool exits inside the run: index at 0, timer started again, its line is the last",
-          rc == 1 and f.trace[-1] == restore and calls == cycle and err == "tool: STOPPED: its own reason\n"
-          and out == "hold.timer: started again\n", (rc, out, err, calls))
+          rc == 1 and f.trace[-1] == restore and calls == cycle and not out
+          and err == "hold.timer: started again\ntool: STOPPED: its own reason\n", (rc, out, err, calls))
 
     f = fake()
     rc, out, err, calls = run(tmp, lambda mb: None, f, active=False)
     check("timer inactive before: stopped, not started",
-          rc is None and calls == cycle[:2] and out == "hold.timer: was not active, left stopped\n", (calls, out))
+          rc is None and calls == cycle[:2] and not out
+          and err == "hold.timer: was not active, left stopped\n", (calls, out, err))
+
+    f = fake()
+    rc, out, err, calls = run(tmp, lambda mb: None, f, start_rc=1)
+    check("timer does not start again: STOPPED says it is left stopped, exit 1",
+          rc == 1 and calls == cycle and f.trace[-1] == restore
+          and out == f"{TOOL}: STOPPED: hold.timer could not be started again, it is left stopped"
+                     "; mailbox index back at 0\n", (rc, out, err))
+
+    f = fake({CANARY["va"]: 0xDEAD})
+    rc, out, err, calls = run(tmp, lambda mb: None, f, start_rc=1)
+    check("wrong canary and the timer does not start again: STOPPED names both",
+          rc == 1 and f"canary {CANARY['va']:#x}" in out
+          and "; hold.timer could not be started again, it is left stopped; mailbox index back at 0" in out,
+          (rc, out, err))
 
     f = fake()
     os.remove(os.path.join(tmp, "run", "lock"))
     rc, out, err, calls = run(tmp, lambda mb: None, f, lock=False, timer=None)
     check("no lock, no timer: no systemctl, no lock file, no output",
-          rc is None and not calls and not out and not os.path.exists(os.path.join(tmp, "run", "lock")), (calls, out))
+          rc is None and not calls and not out and not err and not os.path.exists(os.path.join(tmp, "run", "lock")), (calls, out))
 
     check("options: both, in either order",
           mailbox.options("", ["--timer", "t", "--lock", "/l", "set", "1"]) == ("/l", "t", ["set", "1"]))
