@@ -33,6 +33,36 @@ mailbox = { idx = 0x910, data = 0x911 }
 peek = { cmd = 0xF0, sub = 1, base = 0xD0000 }   # u32 at base + a 24-bit offset, no bound check in the EC
 canary = { va = 0xEFBB0, value = 0xD0100 }
 
+# Landmarks of the code, for scripts/ec/re/.
+[ec.re]
+code_end = 0xF0000     # functions end below, tables and strings follow
+window = 0x400F0100    # the host mailbox as the EC sees it: index N is window + N
+window_size = 0x40
+cmd_reg = 0x400F0110   # the command byte; a handler shared by several commands reads it again
+cmd_table = 0xF0DA0    # {u32 thumb handler, u16 flags, u16 command} up to a null handler
+event_table = 0xF009C  # {u32 thumb walker, u32 handler list} per event number
+post = 0xDF974         # posts the event whose number is in r0
+list_walkers = [0xDFAE8, 0xDFB14]   # walkers that run every function of the list; the others pick by a runtime key
+
+# Host commands whose handler was read. An index is a mailbox index, as in `window`.
+[ec.re.names]
+0x04 = "event state: nine bytes to 0x11..0x19 (coreboot wilco: KB_POWER_SMI)"
+0x0A = "count pair 0x40005840 / 44: the first count to 0x11"
+0x0D = "count pair 0x40005840 / 44: 0x12 to the first, 0xFF minus it to the second"
+0x1C = "property get / set: op 0x12, PID 0x13..0x16, length 0x17, data 0x18; status to 0x11"
+0x29 = "answers 0 at 0x12"
+0x2E = "fan block: state, target, tach (0xEAB24)"
+0x31 = "sub at 0x12: 0 and 1 answer 0, 7 a byte, any other 0xFF"
+0x60 = "0x12 = 0 sets a flag bit, n clears it and stores n * 125; no reply byte (coreboot wilco: KB_HW_MUTE_CONTROL)"
+0x75 = "keyboard illumination: sub 0 info, 1 state, 2 set state, 0x80 set level, 0x81 level"
+0x98 = "subs 0, 1, 2, 0xFE, 0xFF at 0x12 (0xD9264)"
+0xA6 = "thermal mode: sub 0 answers 1 << mode at 0x11, sub 1 takes the mask at 0x13"
+0xB3 = "switches: sub at 0x12; 0x13 = 0 clears the bit, 1 sets it, 2 reads it to 0x11"
+0xBF = "stores 0x12, no reply byte (coreboot wilco: KB_CPU_ID)"
+0xEA = "four handlers, each with its own subs at 0x12; 0x10 builds a list of 9-byte records, 0x11 reads the next"
+0xF0 = "sub 1: u32 at the load address plus a 24-bit offset, to 0x12..0x15"
+0xFA = "board state: sub 3 fan loop on, 4 off, 5 adapter W, 0xFF loop state"
+
 # Payload digests this board has run, newest last.
 [ec.payloads]
 fced1fc9cb617c7740ac44e04eac2425f4f96fc24fce229e9a294db559b3caa4 = "stock"

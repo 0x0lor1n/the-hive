@@ -15,6 +15,8 @@ body.
                  tables, the key-value log, the region slice build
     ec/live/     EC tools for a running board, over the host mailbox: fan
                  and thermal mode, the loaded power-limit row, dock config
+    ec/re/       probes that read the EC's code: disassembly and searches,
+                 the host-command table, what a handler reaches and stores
     thermal/     temperatures and fan per sample, package power against
                  the limit, one logged load with guards, the two log
                  readers; the CPU's voltage offset read, set and walked down
@@ -182,6 +184,26 @@ line; the walk ends at the first step that fails. It has no temperature
 guard. A hang or a reset ends the walk with no verdict: the log, synced
 before each load, ends at the step that was running.
 
+## Reading the EC's code
+
+The probes of `ec/re/` take an EC region slice or a full dump as their first
+argument and need capstone, which the devshell's `python3` has:
+
+    python3 scripts/ec/re/ec-cmd-table.py <image>          command -> handler
+    python3 scripts/ec/re/ec-re.py <image> d <handler>     the handler's code
+    python3 scripts/ec/re/ec-mailbox-map.py <image> <cmd>  where a shared handler sends it
+    python3 scripts/ec/re/ec-closure.py <image> <va>       the reply bytes it can store
+    python3 scripts/ec/re/ec-rcg.py <image> <va>           which commands and events reach a function
+
+The disassembly is linear: a literal pool between two functions is decoded as
+instructions, and `ec-rcg` takes every `push` for a function start. The
+landmarks (tables, the mailbox window) are `[ec.re]` of the board file, read
+off one EC build; `ec-base.py` derives the load address they all rest on.
+
+`[ec.re.names]` says what a command does only where its handler was read, in
+terms of the mailbox indices it loads and stores. A name the code does not
+show (which device a register drives) is not in it.
+
 ## The board file
 
 `boards/<name>.toml`, everything the tools know about one board:
@@ -195,6 +217,10 @@ before each load, ends at the step that was running.
            quiet_cpu, mailbox = {idx, data}, peek = {cmd, sub, base},
            canary = {va, value}
     [ec.payloads]   sha256 = "what, flashed when"
+    [ec.re]    landmarks of the code: where functions end, the mailbox
+               window and the command byte, the command and event tables,
+               the event post function and the walkers that run a whole list
+    [ec.re.names]   command = what its handler was read to do
     [ec.fan]   cmd and its sub-codes, the explicit-rpm class, the rpm range,
                loop = {cmd, on, off, state}, mode = {cmd, get, set}, modes
     [ec.sensors]  the select and value bytes in EC RAM, the sensor names
@@ -271,3 +297,9 @@ version's source, no real failure was seen.
 | `uv-probe` | command | MSR 0x194, the microcode revision, the offsets through MSR 0x150 | MSR 0x150: read commands; with `accept` each plane's own word written back | yes |
 | `uv-set` | command | MSRs 0x194 and 0x198, sysfs | MSR 0x150: the core and cache offset | yes |
 | `uv-steps` | command | what `uv-probe rail` reads, the kernel log through journalctl | a log; the core and cache offset through `uv-set` | yes |
+| `ec/re/ec-re.py` | probe | an EC region slice or full dump | nothing | no |
+| `ec/re/ec-base.py` | probe | an EC region slice or full dump | nothing | no |
+| `ec/re/ec-cmd-table.py` | probe | an EC region slice or full dump | nothing | no |
+| `ec/re/ec-mailbox-map.py` | probe | an EC region slice or full dump | nothing | no |
+| `ec/re/ec-closure.py` | probe | an EC region slice or full dump | nothing | no |
+| `ec/re/ec-rcg.py` | probe | an EC region slice or full dump | nothing | no |

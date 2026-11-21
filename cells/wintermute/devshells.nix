@@ -372,7 +372,8 @@ in {
       coreboot-toolchain.i386 # coreboot proper (romstage/ramstage are 32-bit)
       coreboot-toolchain.x64 # 64-bit payloads (edk2)
       gnumake
-      python3
+      # capstone: scripts/ec/re/
+      (python3.withPackages (p: [p.capstone]))
       pkg-config
       ncurses # menuconfig
       flex
@@ -426,6 +427,7 @@ in {
       echo "  fan-log | pl1-watch | load-run    root: temperatures and fan per 5 s, package W against the limit, one logged load with guards"
       echo "  fanlog-stat | pl1-stat            per-minute figures of those logs"
       echo "  uv-probe | uv-set | uv-steps      root: the CPU's voltage offset read, set, walked down under a verified load"
+      echo "  python3 scripts/ec/re/<probe>     the EC's code: disassembly, command table, what a handler reaches (scripts/README.md)"
       echo "  as root: sudo --preserve-env=BOARD,WINTERMUTE_ROOT <command>"
       echo "  coreboot src: \$COREBOOT_SRC (read-only; cp -r to work on it)"
       echo "  deguard src:  \$DEGUARD_SRC (read-only; generatedelta.py / finalimage.py for phase D)"
