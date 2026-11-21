@@ -24,40 +24,25 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lib"))
 import board  # noqa: E402
+import ecfan  # noqa: E402
 import ecmailbox  # noqa: E402
 
 TOOL = "ec-fan"
 SETTLE_S = 3
-REPLY = [ecmailbox.ARGS, ecmailbox.ARGS + 1]
-
-
-def fan(mb, f, sub, *more):
-    return mb.command(f["cmd"], [sub, 0, *more], REPLY)
-
-
-def tach(mb, f):
-    lo, hi = fan(mb, f, f["tach"])
-    return lo | hi << 8
 
 
 def loop(mb, f, on):
     mb.command(f["loop"]["cmd"], [f["loop"]["on" if on else "off"]], [])
 
 
-def mode(mb, f):
-    m = mb.command(f["mode"]["cmd"], [f["mode"]["get"]], [ecmailbox.STATUS])[0]
-    known = m and m & m - 1 == 0 and m.bit_length() <= len(f["modes"])
-    return f"mode {f['modes'][m.bit_length() - 1] if known else '?'} (raw {m:#04x})"
-
-
 def hold(mb, f, rpm):
     """Loop off, target, tach after the settle; any failure asks for the loop back before it passes on."""
     try:
         loop(mb, f, False)
-        if fan(mb, f, f["target"], f["explicit"], rpm & 0xFF, rpm >> 8) != [0, 0]:
+        if ecfan.block(mb, f, f["target"], f["explicit"], rpm & 0xFF, rpm >> 8) != [0, 0]:
             raise ecmailbox.Stopped(f"the EC refused the target {rpm}")
         time.sleep(SETTLE_S)
-        return tach(mb, f)
+        return ecfan.tach(mb, f)
     except BaseException as e:
         try:
             loop(mb, f, True)
@@ -99,16 +84,15 @@ def main():
 
     with ecmailbox.session(TOOL, b, lock, timer) as mb:
         if what == "rpm":
-            now, state, raw = tach(mb, f), fan(mb, f, f["state"])[0], fan(mb, f, f["raw"])
-            print(f"rpm {now}  state {state}  raw ({raw[0]}, {raw[1]})")
+            print(ecfan.rpm_line(mb, f))
         elif what == "loop":
             off = mb.command(f["loop"]["cmd"], [f["loop"]["state"]], [ecmailbox.STATUS])[0] & 2
             print(f"loop {'off' if off else 'on'}")
         elif what == "mode" and not rest:
-            print(mode(mb, f))
+            print(ecfan.mode_line(mb, f))
         elif what == "mode":
             mb.command(f["mode"]["cmd"], [f["mode"]["set"], 1 << f["modes"].index(rest[0])], [])
-            got = mode(mb, f)
+            got = ecfan.mode_line(mb, f)
             if not got.startswith(f"mode {rest[0]} "):
                 raise ecmailbox.Stopped(f"asked for {rest[0]}, the EC reads back {got}")
             print(f"{TOOL}: OK {got}")

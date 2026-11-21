@@ -76,6 +76,18 @@ def cmds(f):
     return [c for c, _ in f.sent]
 
 
+def locked(tmp):
+    """Whether a second descriptor finds the session's lock taken."""
+    fd = os.open(os.path.join(tmp, "run", "lock"), os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
 def main():
     tmp = tempfile.mkdtemp()
     cycle = [["is-active", "--quiet", "hold.timer"], ["stop", "hold.timer"], ["start", "hold.timer"]]
@@ -206,10 +218,33 @@ def main():
           (rc, out, err))
 
     f = fake()
+    seen = []
+
+    def waits(mb):
+        mb.peek(WORD)
+        with mb.released():
+            seen.append((f.trace[-1], locked(tmp)))
+        seen.append(locked(tmp))
+        mb.peek(WORD)
+
+    rc, out, err, calls = run(tmp, waits, f)
+    check("released: index at 0 and the lock free for the wait, held again after it, the run goes on",
+          rc is None and seen == [(restore, False), True] and cmds(f) == [PEEK["cmd"]] * 6, (rc, seen, cmds(f)))
+
+    f = fake()
     os.remove(os.path.join(tmp, "run", "lock"))
     rc, out, err, calls = run(tmp, lambda mb: None, f, lock=False, timer=None)
     check("no lock, no timer: no systemctl, no lock file, no output",
           rc is None and not calls and not out and not err and not os.path.exists(os.path.join(tmp, "run", "lock")), (calls, out))
+
+    def waits_unlocked(mb):
+        with mb.released():
+            seen.append(f.trace[-1])
+
+    f = fake()
+    rc, out, err, calls = run(tmp, waits_unlocked, f, lock=False, timer=None)
+    check("released with no lock given: index at 0 for the wait, no lock file",
+          rc is None and seen[-1] == restore and not os.path.exists(os.path.join(tmp, "run", "lock")), (rc, seen[-1]))
 
     check("options: both, in either order",
           mailbox.options("", ["--timer", "t", "--lock", "/l", "set", "1"]) == ("/l", "t", ["set", "1"]))

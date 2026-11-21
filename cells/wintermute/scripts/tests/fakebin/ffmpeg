@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "ffmpeg $*" >> "$FAKE_DIR/calls"
+exec sleep 1000

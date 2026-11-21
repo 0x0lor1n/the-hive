@@ -15,16 +15,20 @@ body.
                  tables, the key-value log, the region slice build
     ec/live/     EC tools for a running board, over the host mailbox: fan
                  and thermal mode, the loaded power-limit row, dock config
+    thermal/     temperatures and fan per sample, package power against
+                 the limit, one logged load with guards, the two log readers
     lib/         shared: the board file reader and the two gates
-                 (`board.py`), the EC mailbox session (`ecmailbox.py`)
+                 (`board.py`), the EC mailbox session (`ecmailbox.py`), the
+                 fan block calls (`ecfan.py`)
     boards/      one data file per board, `boards/$BOARD.toml`
-    tests/       harnesses and the fake EC they run on
+    tests/       harnesses, the fake EC, and `fakebin/`: stand-ins for
+                 turbostat, the EC commands, the loads and systemctl
 
 A board is selected by `BOARD` the way `recon/$BOARD/` already is (default
 `xeon`). A `BOARD` with no data file is a refusal. Only `xeon` has one.
 
 The other live-board probes (keyboard backlight, dock, charge hold), the
-thermal log readers and their harnesses still live outside the checkout;
+undervolt tools and their harnesses still live outside the checkout;
 they move here under the same contract, one at a time, with a harness each.
 
 ## Two classes
@@ -88,7 +92,9 @@ answers, and nothing more is sent.
 The gates and the file reader live in `lib/board.py`; a tool body holds no
 address, port or digest. A shell command gets its values the same way:
 `python3 lib/board.py <tool> <key>..` prints one per line, a list
-comma-joined, `ec.body.1` one element.
+comma-joined, `ec.body.1` one element, an inline table as `k=v,k=v`. With
+`--machine` ahead of the keys it refuses a machine whose DMI product is not
+the board's; `pl1-watch` and `load-run` start that way.
 
 ## Mailbox session
 
@@ -111,16 +117,49 @@ default, for a machine where something else uses the mailbox on a schedule:
 What became of the unit is one line on stderr, so stdout stays the tool's
 own. A unit that does not start again is a `STOPPED`.
 
+`fan-log log` holds one session for hours: between two samples the index is
+at 0 and the lock is free (`released()`), so the other user of the mailbox
+gets its turn every 5 s. `load-run` stops the unit itself, once, for the
+whole run, and passes only `--lock` to the tools it calls; given `--timer`
+they would cycle the unit at every sample.
+
 `ec-fan set` switches the EC's own fan loop off: nothing answers a rising
 temperature until `ec-fan auto`. A `set` that fails or is interrupted asks
 for the loop back first and says whether it got it: in the `STOPPED` line,
 or on stderr ahead of the interrupt.
+
+## A logged load
+
+`load-run` is idle, one load, cool-down, with a `fan-log` sample every 5 s in
+`<log>` and `pl1-watch` beside it in `<log>.watts`, run at the PL1 of the row
+the EC has loaded. The loads: `stress` (stress-ng on every CPU), `x265` (a 4K
+encode of a test pattern), `build` (ffmpeg-headless from source), `idle`.
+
+The load is killed when a guard of `[thermal]` holds for two samples in a
+row, or when three samples in a row gave no value for a guarded sensor: a
+run that cannot see the temperature does not go on. With `--fan <rpm>` the
+EC's own loop is off for the load and the lower `hold_guard` set applies.
+
+Whatever ends the run, in this order: the load's process group is killed,
+the fan loop is asked back, `pl1-watch` writes its result, the thermal mode
+read at the start is set again, the unit is started. What could not be put
+back is named in the `STOPPED` line. `OK` is only a load that ran to its
+expected end; a guard, Ctrl-C and another exit code are `STOPPED` with the
+result lines still printed. `load-run sum` and `pl1-watch sum` print those
+lines again from finished logs, without root.
+
+The EC sensors share one select byte with the kernel's thermal zone poll,
+which selects sensor 0. `fan-log` selects and reads each sensor twice and
+takes the value only when both reads agree; after three tries the sensor is
+`?` in the sample and `fan-log once` exits 1.
 
 ## The board file
 
 `boards/<name>.toml`, everything the tools know about one board:
 
     name, dmi_product
+    [cpu]  allcore_mhz, the frequency a power-limited load falls below
+    [thermal]  hot; guard and hold_guard: `pkg` or a sensor name = degrees
     [ec]   header_sha256, region, size, banks, kvlog, kvlog_size, header,
            body, load_va, pl_ptrs, fan_ptrs, ac_tables, k1_130w, rows_130w,
            quiet_cpu, mailbox = {idx, data}, peek = {cmd, sub, base},
@@ -128,6 +167,7 @@ or on stderr ahead of the interrupt.
     [ec.payloads]   sha256 = "what, flashed when"
     [ec.fan]   cmd and its sub-codes, the explicit-rpm class, the rpm range,
                loop = {cmd, on, off, state}, mode = {cmd, get, set}, modes
+    [ec.sensors]  the select and value bytes in EC RAM, the sensor names
     [ec.pl]    the RAM words `ec-pl` peeks, and the table row they mirror
     [ec.dock]  cmd; pids: PID = [VBAT index, mask, PD config bit]
 
@@ -150,12 +190,25 @@ trigger. `python3 scripts/tests/test-ecmailbox.py` runs the session on it:
 each refusal, each stop, and that the last port access of every run is the
 index restore. It opens no device and needs no root.
 
-`python3 scripts/tests/test-ec-live.py` runs `ec-fan`, `ec-pl` and
-`ec-dockcfg` through their own `main()` on the same fake: every refusal, a
+`python3 scripts/tests/test-ec-live.py` runs `ec-fan`, `ec-pl`, `ec-dockcfg`
+and `fan-log` through their own `main()` on the same fake: every refusal, a
 set the EC refuses or ignores, an EC that never takes the fan target or the
-loop switch, Ctrl-C during a fan hold. The fake shows the order of port
-accesses and what is left behind; it shows nothing about timing or about
-what the real EC answers.
+loop switch, Ctrl-C during a fan hold; for `fan-log` a fake EC RAM whose
+select byte a zone poll resets between a select and its read, and a fake
+sysfs tree. The fake shows the order of port accesses and what is left
+behind; it shows nothing about timing or about what the real EC answers.
+
+`bash scripts/tests/test-thermal.sh` runs the `pl1-watch` and `load-run`
+bodies as the devshell wraps them, as uid 0 in a user namespace, with
+`tests/fakebin/` first on `PATH` and the sample step cut to 1 s: every
+refusal, each guard, a sensor that stops reading, each EC tool failing at
+its step, Ctrl-C in the idle part and in the load, a unit that does not
+start again, and after every run that no process is left. It needs user
+namespaces and `unshare`, `setsid`, `pkill` and `gawk` on `PATH`, and takes
+minutes: the runs are real time. The bodies run with the harness's `PATH`,
+not the wrappers' `runtimeInputs`. The fake turbostat follows turbostat's
+argv rules for `--show` and `--add`; what the real one prints on this CPU is
+not in it.
 
 ## Tools
 
@@ -168,3 +221,8 @@ what the real EC answers.
 | `ec-fan` | command | the mailbox: tach, fan loop state, thermal mode | the mailbox; fan target and loop switch (`set`, `auto`), the mode byte in VBAT RAM (`mode <name>`) | yes |
 | `ec-pl` | command | EC memory through the mailbox peek, the words of `[ec.pl]` | the mailbox | yes |
 | `ec-dockcfg` | command | the mailbox: the dock-config properties | the mailbox; one field of VBAT RAM (`set`) | yes |
+| `fan-log` | command | the package thermal zone, EC RAM through ec_sys, the fan block through the mailbox | the EC's sensor select byte, the mailbox, a log (`log`); loads ec_sys with write support | yes |
+| `pl1-watch` | command | MSRs through turbostat, sysfs | a log | yes (`sum`: no) |
+| `load-run` | command | what `fan-log`, `pl1-watch`, `ec-pl show` and `ec-fan mode` read | a log and `<log>.watts`; what `fan-log` writes; the thermal mode (`--mode`), fan target and loop switch (`--fan`); stops and starts the unit (`--timer`) | yes (`sum`: no) |
+| `fanlog-stat` | command | `fan-log` and `load-run` logs | nothing | no |
+| `pl1-stat` | command | `pl1-watch` logs | nothing | no |

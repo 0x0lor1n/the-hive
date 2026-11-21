@@ -8,7 +8,8 @@ what the previous command left there.
 
 Imported by the live tools; no command line. Reads the DMI product name and
 /dev/port. Writes the mailbox; stops the unit given as timer for the run and
-starts it again if it was active, with one line on stderr saying which.
+starts it again if it was active, with one line on stderr saying which. The
+lock is held for the run, except inside `released()`.
 """
 import contextlib
 import fcntl
@@ -39,8 +40,8 @@ class Port:
 
 
 class Mailbox:
-    def __init__(self, ec, port, peekable=()):
-        self.ec, self.port = ec, port
+    def __init__(self, ec, port, peekable=(), lock=None):
+        self.ec, self.port, self.lock = ec, port, lock
         self.idx, self.data = ec["mailbox"]["idx"], ec["mailbox"]["data"]
         # The peek has no bound in the EC, so the addresses are a closed list.
         self.peekable = {ec["canary"]["va"], *peekable}
@@ -94,6 +95,18 @@ class Mailbox:
             raise Stopped(f"canary {c['va']:#x} = {got:#010x}, expected {c['value']:#010x}: "
                           "this EC does not answer the peek the board file has; nothing more sent")
 
+    @contextlib.contextmanager
+    def released(self):
+        """Index back at 0 and the lock given up for the body: the wait between two samples of a logger."""
+        self.port.wr(self.idx, CMD)
+        if self.lock:
+            fcntl.flock(self.lock, fcntl.LOCK_UN)
+        try:
+            yield
+        finally:
+            if self.lock:
+                fcntl.flock(self.lock, fcntl.LOCK_EX)
+
 
 def options(doc, argv):
     """Strip the leading `--lock <file>` / `--timer <unit>` every live tool takes; returns (lock, timer, rest)."""
@@ -108,12 +121,12 @@ def options(doc, argv):
 @contextlib.contextmanager
 def held(lock):
     if not lock:
-        yield
+        yield None
         return
     os.makedirs(os.path.dirname(lock), exist_ok=True)
     with open(lock, "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
-        yield
+        yield f
 
 
 @contextlib.contextmanager
@@ -133,8 +146,8 @@ def session(tool, b, lock=None, timer=None, peekable=()):
             sys.exit(f"{tool}: not started, systemctl stop {timer} failed")
     why, idle, left = None, "", None
     try:
-        with held(lock):
-            mb = Mailbox(b["ec"], Port(), peekable)
+        with held(lock) as locked:
+            mb = Mailbox(b["ec"], Port(), peekable, locked)
             try:
                 mb.gate()
                 yield mb

@@ -196,7 +196,9 @@ EC firmware
 Tools
 - `patches/inteltool-cm238-gpio.patch`: stock inteltool has no CM238 GPIO dump.
 - `scripts/`: the EC image tools behind the devshell's `ec-tables`, `ec-digest`,
-  `ec-kvlog` and `ec-pl-build`; `scripts/README.md` has the contract,
+  `ec-kvlog` and `ec-pl-build`, the live EC tools (`ec-fan`, `ec-pl`,
+  `ec-dockcfg`) and the thermal ones (`fan-log`, `pl1-watch`, `load-run`,
+  `fanlog-stat`, `pl1-stat`); `scripts/README.md` has the contract,
   `scripts/boards/` every value they take from the board (`BOARD`, default
   `xeon`).
 

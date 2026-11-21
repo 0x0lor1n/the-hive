@@ -154,6 +154,30 @@
   ec-pl = ecLive "ec-pl";
   ec-dockcfg = ecLive "ec-dockcfg";
 
+  thermalTool = name: inputs':
+    pkgs.writeShellApplication {
+      inherit name;
+      runtimeInputs = [pkgs.python3] ++ inputs';
+      text = ''exec python3 ${./scripts}/thermal/${name}.py "$@"'';
+    };
+  fan-log = thermalTool "fan-log" [pkgs.systemd pkgs.kmod];
+  fanlog-stat = thermalTool "fanlog-stat" [];
+  pl1-stat = thermalTool "pl1-stat" [];
+
+  # No errexit: a run that changed the board goes on to its restore.
+  thermalRun = name: inputs': head:
+    pkgs.writeShellApplication {
+      inherit name;
+      bashOptions = ["nounset" "pipefail"];
+      runtimeInputs = with pkgs; [coreutils gawk gnugrep gnused python3] ++ inputs';
+      text = ''board=${./scripts}/lib/board.py'' + "\n" + head + builtins.readFile ./scripts/thermal/${name}.sh;
+    };
+  pl1-watch = thermalRun "pl1-watch" [pkgs.linuxPackages.turbostat] "";
+  load-run =
+    thermalRun "load-run"
+    (with pkgs; [util-linux procps systemd stress-ng ffmpeg-headless nix ec-fan ec-pl fan-log pl1-watch])
+    "nixpkgs=${pkgs.path}\n";
+
   ec-pl-build = pkgs.writeShellApplication {
     name = "ec-pl-build";
     runtimeInputs = with pkgs; [git coreutils diffutils gawk gnugrep flashrom python3 ec-tables ec-digest];
@@ -367,6 +391,11 @@ in {
       ec-fan
       ec-pl
       ec-dockcfg
+      fan-log
+      fanlog-stat
+      pl1-watch
+      pl1-stat
+      load-run
       bench
       dev
       alejandra
@@ -388,6 +417,8 @@ in {
       echo "  ec-kvlog <image>..                the EC's own key-value log records, per bank"
       echo "  ec-pl-build                       EC slice with new PL1 / PL2 from this session's dump + rollback slice"
       echo "  ec-fan | ec-pl | ec-dockcfg       live EC over its mailbox, root: fan and thermal mode, the loaded power-limit row, dock config"
+      echo "  fan-log | pl1-watch | load-run    root: temperatures and fan per 5 s, package W against the limit, one logged load with guards"
+      echo "  fanlog-stat | pl1-stat            per-minute figures of those logs"
       echo "  as root: sudo --preserve-env=BOARD,WINTERMUTE_ROOT <command>"
       echo "  coreboot src: \$COREBOOT_SRC (read-only; cp -r to work on it)"
       echo "  deguard src:  \$DEGUARD_SRC (read-only; generatedelta.py / finalimage.py for phase D)"

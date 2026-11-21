@@ -1,0 +1,5 @@
+#!/bin/sh
+# Fake stress-ng for test-thermal.sh: sleeps its --timeout, or FAKE_LOAD_S; exits FAKE_LOAD_RC.
+echo "stress-ng $*" >> "$FAKE_DIR/calls"
+sleep "${FAKE_LOAD_S:-$4}"
+exit "${FAKE_LOAD_RC:-0}"

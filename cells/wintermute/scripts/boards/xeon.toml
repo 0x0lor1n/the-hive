@@ -3,6 +3,15 @@
 name = "xeon"
 dmi_product = "Precision 3520"
 
+[cpu]
+allcore_mhz = 3600     # all-core turbo ceiling
+
+# A load is killed at a guard held for two samples: `pkg` is the package, the rest are [ec.sensors] names.
+[thermal]
+hot = 95               # package degrees C a run's result counts as hot
+guard = { pkg = 97, skin = 95 }                          # the skin table's critical byte is 100
+hold_guard = { pkg = 92, skin = 85, mem = 65, ngff = 65 }   # while the fan is held and the EC's loop is off
+
 [ec]
 header_sha256 = "240c139628e7a7a9c04cef84a153bd06691c87360199776a32781f7d8db220c6"
 region = 0x700000
@@ -42,6 +51,12 @@ rpm = [1000, 6000]     # below 1000 the EC stops the fan; 6000 is the top of its
 loop = { cmd = 0xFA, on = 3, off = 4, state = 0xFF }   # the EC's own fan loop; state: bit 1 at 0x11 = off
 mode = { cmd = 0xA6, get = 0, set = 1 }                # get: 1 << mode at 0x11; set: the mask at 0x13
 modes = ["balanced", "cool-bottom", "quiet", "performance"]
+
+# EC RAM through the ACPI EC: a sensor index written to `select` shows in `value`, degrees C.
+[ec.sensors]
+select = 0x33
+value = 0x34
+names = ["cpu", "skin", "mem", "ngff", "gpu"]
 
 # RAM words of the power-limit selector, read through the peek.
 [ec.pl]

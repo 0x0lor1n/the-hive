@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """The board file: scripts/boards/$BOARD.toml, every board-specific value the tools use.
 
-    board.py <tool> <key> [key..]    one value per line, for shell callers;
-                                     a list prints comma-joined, `a.b.1` indexes one
+    board.py <tool> [--machine] <key> [key..]
+                                     one value per line, for shell callers;
+                                     a list prints comma-joined, `a.b.1` indexes one,
+                                     an inline table prints as k=v,k=v;
+                                     --machine refuses a machine whose DMI product
+                                     is not the board's
 
-Reads the board file. Writes nothing.
+Reads the board file and, with --machine, the DMI product name. Writes nothing.
 """
 import hashlib
 import os
@@ -58,18 +62,26 @@ def get(board, key):
     v = board
     for k in key.split("."):
         v = v[int(k)] if isinstance(v, list) else v[k]
+    if isinstance(v, dict):
+        return ",".join(f"{k}={x}" for k, x in v.items())
     return ",".join(str(x) for x in v) if isinstance(v, list) else str(v)
 
 
 def main():
-    if len(sys.argv) < 3:
+    a = sys.argv[1:]
+    machine = a[1:2] == ["--machine"]
+    if machine:
+        del a[1]
+    if len(a) < 2:
         usage(__doc__)
-    board = load(sys.argv[1])
-    for key in sys.argv[2:]:
+    board = load(a[0])
+    if machine:
+        dmi_ok(a[0], board)
+    for key in a[1:]:
         try:
             print(get(board, key))
         except (KeyError, IndexError, ValueError):
-            sys.exit(f"{sys.argv[1]}: not started, no {key} in the {board['name']} board file")
+            sys.exit(f"{a[0]}: not started, no {key} in the {board['name']} board file")
 
 
 if __name__ == "__main__":

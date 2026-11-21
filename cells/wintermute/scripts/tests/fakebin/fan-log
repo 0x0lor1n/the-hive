@@ -1,0 +1,16 @@
+#!/bin/sh
+# Fake fan-log for test-thermal.sh: one sample from $FAKE_DIR/pkg, kdrt and rpm; kdrt.<n> and pkg.<n> stand in
+# for call n; with $FAKE_DIR/fanlog-fail it stops as the real one does.
+echo "fan-log $*" >> "$FAKE_DIR/calls"
+n=$(($(cat "$FAKE_DIR/samples" 2>/dev/null || echo 0) + 1))
+echo "$n" > "$FAKE_DIR/samples"
+if [ -e "$FAKE_DIR/fanlog-fail" ]; then
+  echo "fan-log: STOPPED: cmd 0xf0: EC busy after 5 s; mailbox index back at 0"
+  exit 1
+fi
+pick() { if [ -e "$FAKE_DIR/$1.$n" ]; then cat "$FAKE_DIR/$1.$n"; else cat "$FAKE_DIR/$1"; fi; }
+line="pkg $(pick pkg)C kdrt $(pick kdrt) rpm $(cat "$FAKE_DIR/rpm")  state 2  raw (90, 107)"
+echo "$line"
+case "$line" in
+  *"?"*) echo "fan-log: STOPPED: the sample is incomplete; mailbox index back at 0"; exit 1 ;;
+esac

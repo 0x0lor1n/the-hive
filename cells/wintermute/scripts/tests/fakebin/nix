@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "nix $*" >> "$FAKE_DIR/calls"
+sleep "${FAKE_NIX_S:-4}"

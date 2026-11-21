@@ -1,0 +1,58 @@
+#!/bin/sh
+# Fake turbostat for test-thermal.sh. FAKE = rows | live | noadd | nomsr; argv goes to $FAKE_DIR/turbostat.
+# Argv rules as turbostat.c v6.18: a --show name that is no built-in column ends the run with "Counter '<name>'
+# can not be added."; an --add column is printed whatever --show says.
+echo "$*" >> "$FAKE_DIR/turbostat"
+once=0; lim=0; show=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --num_iterations) [ "$2" = 1 ] && once=1; shift ;;
+    --add) lim=1; shift ;;
+    --show) show=$2; shift ;;
+    --interval) shift ;;
+  esac
+  shift
+done
+for c in $(echo "$show" | tr ',' ' '); do
+  case "$c" in
+    Time_Of_Day_Seconds | Busy% | Bzy_MHz | PkgTmp | PkgWatt | CorWatt | GFXWatt) ;;
+    *) echo "turbostat: Counter '$c' can not be added." >&2; exit 234 ;;
+  esac
+done
+case "${FAKE:-live}" in
+  noadd)
+    if [ $lim = 1 ]; then echo "turbostat: msr 0x64f: no such counter here" >&2; exit 1; fi ;;
+  nomsr)
+    echo "turbostat: Failed to access /dev/cpu/0/msr. Some of the counters may not be available" >&2
+    echo "Time_Of_Day_Seconds"
+    echo "1795113343.026067"
+    exit 0 ;;
+esac
+h="Time_Of_Day_Seconds\tBusy%\tBzy_MHz\tPkgTmp\tPkgWatt\tCorWatt\tGFXWatt"
+[ $lim = 1 ] && h="$h\t    LimRsn"
+printf '%b\n' "$h"
+row() { # t busy mhz tmp pkgw limrsn
+  if [ $lim = 1 ]; then printf "%s\t%s\t%s\t%s\t%s\t20.00\t3.00\t%s\n" "$1" "$2" "$3" "$4" "$5" "$6"
+  else printf "%s\t%s\t%s\t%s\t%s\t20.00\t3.00\n" "$1" "$2" "$3" "$4" "$5"; fi
+}
+if [ "${FAKE:-live}" = live ]; then
+  # One row a second on the real clock, as the load run's result takes its window from epoch marks.
+  while :; do
+    row "$(date +%s.%N | cut -c1-17)" 99.00 3590 90 "${FAKE_W:-42.00}" "${FAKE_LIM:-0x3d001000}"
+    [ $once = 1 ] && exit 0
+    sleep 1
+  done
+fi
+row 1795113300.000001 2.10 1200 45 3.20 0x00000000
+[ $once = 1 ] && exit 0
+# 2 idle, 3 loaded below a 35 W cap, 4 at the cap and below the ceiling (PL1 bit), 1 at the cap at 3600
+row 1795113305.000001 1.50 1100 46 3.00 0x00000000
+row 1795113310.000001 55.00 3600 70 28.40 0x00000000
+row 1795113315.000001 80.00 3600 78 33.90 0x00000000
+row 1795113320.000001 99.00 3598 80 34.40 0x00000000
+row 1795113325.000001 99.00 3400 84 34.90 0x00000400
+row 1795113330.000001 99.00 3350 86 35.00 0x00000400
+row 1795113335.000001 99.00 3300 88 34.50 0x00000c00
+row 1795113340.000001 99.00 3549 97 35.10 0x00000403
+row 1795113345.000001 99.00 3600 85 34.80 0x00000000
+while :; do sleep 1; done

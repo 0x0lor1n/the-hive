@@ -122,3 +122,31 @@ def fan(f, st, refuse=False, deaf=False):
             st["mode"] = 1 << max(mb[0x13].bit_length() - 1, 0)
 
     return {f["cmd"]: block, f["loop"]["cmd"]: loop, f["mode"]["cmd"]: mode}
+
+
+class FakeRam:
+    """EC RAM as ec_sys shows it: a sensor index written to `select` shows in `value`.
+
+    temps  degrees per sensor index
+    polls  reads of `value`, counted from 0, just before which the select byte goes back to 0,
+           as the kernel's thermal zone poll leaves it
+    """
+
+    def __init__(self, sensors, temps, polls=()):
+        self.select, self.value = sensors["select"], sensors["value"]
+        self.temps, self.polls = temps, polls
+        self.sel = self.reads = 0
+        self.trace = []  # ("w", offset, value) / ("r", offset)
+
+    def wr(self, off, v):
+        self.trace.append(("w", off, v))
+        assert off == self.select, hex(off)
+        self.sel = v
+
+    def rd(self, off):
+        self.trace.append(("r", off))
+        assert off == self.value, hex(off)
+        if self.reads in self.polls:
+            self.sel = 0
+        self.reads += 1
+        return self.temps[self.sel]

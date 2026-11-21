@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Harness for ec/live/ec-fan.py, ec-pl.py and ec-dockcfg.py on the fake EC.
+"""Harness for the live EC tools on the fake EC: ec/live/ec-fan.py, ec-pl.py, ec-dockcfg.py and thermal/fan-log.py.
 
     python3 scripts/tests/test-ec-live.py
 
 Each tool runs through its own main(). Reads the board file. Writes a lock
-file and a fake DMI file in a temp dir it removes. Opens no device and calls
-no systemctl.
+file, a fake DMI file and fan-log's fake sysfs tree and logs in a temp dir it
+removes. Opens no device and calls neither systemctl nor modprobe.
 """
 import contextlib
+import fcntl
 import importlib.machinery
 import importlib.util
 import io
 import os
+import shutil
+import signal
 import sys
 import tempfile
+import time
 import types
 
 # No __pycache__ in the checkout: the devshell copies the tree into the store.
@@ -27,7 +31,7 @@ import fakeec  # noqa: E402
 TOOL = "test-ec-live"
 B = board.load(TOOL)
 EC = B["ec"]
-FAN, PL, DOCK = EC["fan"], EC["pl"], EC["dock"]
+FAN, PL, DOCK, SENSORS = EC["fan"], EC["pl"], EC["dock"], EC["sensors"]
 PEEK, CANARY = EC["peek"], EC["canary"]
 PIDS = [int(k, 16) for k in DOCK["pids"]]
 RESTORE = ("w", EC["mailbox"]["idx"], 0)
@@ -36,8 +40,8 @@ ROW = bytes(range(1, 13))
 passed = failed = 0
 
 
-def load(name):
-    path = os.path.join(HERE, "..", "ec", "live", name + ".py")
+def load(name, area=os.path.join("ec", "live")):
+    path = os.path.join(HERE, "..", area, name + ".py")
     spec = importlib.util.spec_from_loader(name, importlib.machinery.SourceFileLoader(name, path))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
@@ -69,12 +73,16 @@ def fake(st=None, props=None, mem=None, flip=(), refuse=False, deaf=False, **kw)
 
 
 class Run:
-    """One main() of a tool on a fake: exit code, stdout, stderr, systemctl argvs."""
+    """One main() of a tool on a fake: exit code, stdout, stderr, systemctl and modprobe argvs."""
 
-    def __init__(self, tmp, mod, argv, f, euid=0, dmi=None, serial=True, env=None, sleep=None):
+    def __init__(self, tmp, mod, argv, f, euid=0, dmi=None, serial=True, env=None, sleep=None, modprobe_rc=0):
         self.calls = calls = []
+        self.probes = probes = []
 
         def systemctl(argv, **_):
+            if argv[0] == "modprobe":
+                probes.append(argv[1:])
+                return types.SimpleNamespace(returncode=modprobe_rc)
             calls.append(argv[1:])
             return types.SimpleNamespace(returncode=0)
 
@@ -85,7 +93,7 @@ class Run:
         ecmailbox.os.geteuid = lambda: euid
         ecmailbox.subprocess.run = systemctl
         if hasattr(mod, "time"):
-            mod.time = types.SimpleNamespace(sleep=sleep or (lambda s: None))
+            mod.time = types.SimpleNamespace(sleep=sleep or (lambda s: None), monotonic=time.monotonic)
         pre = ["--lock", os.path.join(tmp, "run", "lock"), "--timer", "hold.timer"] if serial else []
         sys.argv = [mod.TOOL, *pre, *argv]
         out, err, self.rc, self.raised = io.StringIO(), io.StringIO(), None, None
@@ -323,6 +331,178 @@ def test_fan(tmp):
           and [(k, w[0]) for k, w in r.cmds()] == [(lp["cmd"], lp["on"])] and r.clean(), (r.out, r.cmds()))
 
 
+def locked(tmp):
+    """Whether a second descriptor finds the session's lock taken."""
+    fd = os.open(os.path.join(tmp, "run", "lock"), os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def test_fanlog(tmp):
+    fl = load("fan-log", "thermal")
+    d = os.path.join(tmp, "fl")
+    temps = [44, 43, 45, 47, 37]
+    sel, val, n = SENSORS["select"], SENSORS["value"], len(SENSORS["names"])
+    line = "pkg 50C kdrt 44/43/45/47/37 rpm 2290  state 1  raw (92, 107)"
+    c, md = FAN["cmd"], FAN["mode"]
+
+    def put(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text + "\n")
+
+    def ram(polls=()):
+        r = fakeec.FakeRam(SENSORS, temps, polls)
+        fl.Ram = lambda: r
+        return r
+
+    zone = os.path.join(d, "th", "thermal_zone1")
+    put(os.path.join(d, "th", "thermal_zone0", "type"), "acpitz")
+    put(os.path.join(d, "th", "thermal_zone0", "temp"), "40000")
+    put(os.path.join(zone, "type"), "x86_pkg_temp")
+    put(os.path.join(zone, "temp"), "50999")
+    put(os.path.join(d, "ps", "AC", "online"), "1")
+    put(os.path.join(d, "bios"), "1.2.3")
+    put(os.path.join(d, "write_support"), "Y")
+    os.makedirs(os.path.join(d, "none"))
+    fl.ZONES, fl.SUPPLY = os.path.join(d, "th"), os.path.join(d, "ps")
+    fl.BIOS, fl.EC_SYS = os.path.join(d, "bios"), os.path.join(d, "write_support")
+    try:
+        ram()
+        common(tmp, fl, ["once"])
+
+        m = ram()
+        r = Run(tmp, fl, ["once"], fake())
+        check("fan-log once: the sample line and nothing else, exit 0", r.rc is None and r.out == line + "\n" and r.clean(),
+              (r.rc, r.out, r.err))
+        check("fan-log once: each sensor selected and read twice, in the board file's order",
+              m.trace == [x for i in range(n) for x in (("w", sel, i), ("r", val)) * 2], m.trace)
+        check("fan-log once: tach, state, raw from the fan block; ec_sys left as it is",
+              [(k, w[0]) for k, w in r.cmds()] == [(c, FAN["tach"]), (c, FAN["state"]), (c, FAN["raw"])]
+              and not r.probes, (r.cmds(), r.probes))
+
+        m = ram(polls={2})
+        r = Run(tmp, fl, ["once"], fake())
+        check("fan-log once, a thermal zone poll between a select and its read: the pair is read again, the value is right",
+              r.rc is None and r.out == line + "\n" and m.reads == 2 * n + 2, (r.out, m.reads))
+
+        m = ram(polls={2, 4, 6})
+        r = Run(tmp, fl, ["once"], fake())
+        check("fan-log once, three tries that disagree: `?` for that sensor, the rest printed, STOPPED, exit 1",
+              r.rc == 1 and r.lines[0] == line.replace("44/43/", "44/?/") and m.reads == 2 * n + 4 and r.clean()
+              and r.lines[-1].startswith("fan-log: STOPPED: the sample is incomplete"), (r.rc, r.out, m.reads))
+
+        ram()
+        ecmailbox.BUSY_S, keep = 0.05, ecmailbox.BUSY_S
+        r = Run(tmp, fl, ["once"], fake(never={c}))
+        check("fan-log once, the fan block never answers: temperatures printed, `rpm ? (why)`, STOPPED",
+              r.rc == 1 and r.lines[0] == f"pkg 50C kdrt 44/43/45/47/37 rpm ? (cmd {c:#04x}: EC busy after 0.05 s)"
+              and r.lines[-1].startswith("fan-log: STOPPED: the sample is incomplete") and r.clean(), (r.rc, r.out))
+        ecmailbox.BUSY_S = keep
+
+        put(os.path.join(zone, "temp"), "")
+        r = Run(tmp, fl, ["once"], fake())
+        check("fan-log once, the zone gives no number: `pkg ?C`, STOPPED",
+              r.rc == 1 and r.lines[0] == line.replace("pkg 50C", "pkg ?C"), (r.rc, r.out))
+        put(os.path.join(zone, "temp"), "50999")
+
+        fl.ZONES = os.path.join(d, "none")
+        r = Run(tmp, fl, ["once"], fake())
+        check("fan-log once, no x86_pkg_temp zone: not started, no port access, no systemctl",
+              r.rc == 1 and r.err.startswith("fan-log: not started, no x86_pkg_temp thermal zone")
+              and not r.f.trace and not r.calls, (r.rc, r.err))
+        fl.ZONES = os.path.join(d, "th")
+
+        put(fl.EC_SYS, "N")
+        r = Run(tmp, fl, ["once"], fake())
+        check("fan-log once, ec_sys loaded without write support: unloaded and loaded with it",
+              r.rc is None and r.probes == [["-r", "ec_sys"], ["ec_sys", "write_support=1"]], (r.rc, r.probes))
+        fl.EC_SYS = os.path.join(d, "none", "write_support")
+        r = Run(tmp, fl, ["once"], fake())
+        check("fan-log once, ec_sys not loaded: loaded with write support, no unload",
+              r.rc is None and r.probes == [["ec_sys", "write_support=1"]], (r.rc, r.probes))
+        m = ram()
+        r = Run(tmp, fl, ["once"], fake(), modprobe_rc=1)
+        check("fan-log once, modprobe fails: STOPPED, EC RAM never touched",
+              r.rc == 1 and r.lines == ["fan-log: STOPPED: modprobe ec_sys write_support=1 failed; mailbox index back at 0"]
+              and not m.trace and r.clean(), (r.rc, r.out))
+        fl.EC_SYS = os.path.join(d, "write_support")
+        put(fl.EC_SYS, "Y")
+
+        out = os.path.join(d, "a.log")
+        for argv in (["log"], ["log", out, "0"], ["log", out, "soon"], ["log", out, "5", "6"]):
+            r = Run(tmp, fl, argv, fake())
+            check(f"fan-log {' '.join(argv[:1] + argv[2:])}: usage, exit 2, no port access",
+                  r.rc == 2 and not r.f.trace and not os.path.exists(out), (r.rc, r.err))
+        for path in (fl.BIOS, os.path.join(d, "nodir", "a.log")):
+            r = Run(tmp, fl, ["log", path], fake())
+            check(f"fan-log log {os.path.relpath(path, d)}: not started, no port access, no systemctl",
+                  r.rc == 1 and r.err.startswith(f"fan-log: not started, {path} exists or its directory does not")
+                  and not r.f.trace and not r.calls, (r.rc, r.err))
+
+        ram()
+        f = fake()
+        waits = []
+
+        def wait(s):  # the sensor settle sleeps through the same clock
+            if s != fl.SETTLE_S:
+                waits.append((s, f.trace[-1], locked(tmp)))
+
+        r = Run(tmp, fl, ["log", out, "12"], f, sleep=wait)
+        with open(out) as fh:
+            saved = fh.read()
+        check("fan-log log 12: the head, a sample at 0, 5 and 10 s, then done; exit 0",
+              r.rc is None and len(r.lines) == 5 and r.clean()
+              and r.lines[0].startswith("== fan-log 20")
+              and r.lines[0].endswith(" bios 1.2.3, on AC, mode quiet (raw 0x04), sensors cpu/skin/mem/ngff/gpu")
+              and r.lines[1:4] == ["0s " + line] * 3 and r.lines[4] == f"fan-log: done, 3 samples in {out}",
+              (r.rc, r.lines, r.err))
+        check("fan-log log: the file holds the head and the samples", saved == "\n".join(r.lines[:4]) + "\n", saved)
+        check("fan-log log: two waits to the 5 s grid, index at 0 and the lock free in each",
+              len(waits) == 2 and 4 < waits[0][0] <= 5 and 9 < waits[1][0] <= 10
+              and all(w[1:] == (RESTORE, False) for w in waits), waits)
+        check("fan-log log: one session; the mode once, then the fan block per sample",
+              [k for k, _ in r.cmds()] == [md["cmd"]] + [c] * 9, [k for k, _ in r.cmds()])
+
+        put(os.path.join(d, "ps", "AC", "online"), "0")
+        out = os.path.join(d, "b.log")
+        r = Run(tmp, fl, ["log", out, "1"], fake())
+        check("fan-log log 1 on battery: one sample, the head says so",
+              r.rc is None and ", on battery, " in r.lines[0] and r.lines[-1] == f"fan-log: done, 1 samples in {out}",
+              (r.rc, r.lines))
+
+        def interrupt(s):
+            if s == fl.SETTLE_S:
+                return
+            waits.append(s)
+            if len(waits) == 2:
+                raise KeyboardInterrupt
+
+        out = os.path.join(d, "c.log")
+        del waits[:]
+        r = Run(tmp, fl, ["log", out], fake(), sleep=interrupt)
+        check("fan-log log, Ctrl-C in the second wait: done with two samples, exit 0, index at 0, timer started again",
+              r.rc is None and r.raised is None and r.lines[-1] == f"fan-log: done, 2 samples in {out}" and r.clean()
+              and not locked(tmp), (r.rc, r.raised, r.lines))
+
+        out = os.path.join(d, "d.log")
+        ecmailbox.BUSY_S = 0.05
+        r = Run(tmp, fl, ["log", out], fake(never={md["cmd"]}))
+        ecmailbox.BUSY_S = keep
+        check("fan-log log, the EC never answers the mode read: STOPPED names the file left behind",
+              r.rc == 1 and r.clean() and os.path.getsize(out) == 0
+              and r.lines == [f"fan-log: STOPPED: cmd {md['cmd']:#04x}: EC busy after 0.05 s; 0 samples stay in {out}"
+                              "; mailbox index back at 0"], (r.rc, r.lines))
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        shutil.rmtree(d)
+
+
 def main():
     if len(sys.argv) != 1:
         print(__doc__.strip(), file=sys.stderr)
@@ -332,6 +512,7 @@ def main():
         test_pl(tmp)
         test_dockcfg(tmp)
         test_fan(tmp)
+        test_fanlog(tmp)
     finally:
         for name in ("dmi", os.path.join("run", "lock")):
             with contextlib.suppress(FileNotFoundError):

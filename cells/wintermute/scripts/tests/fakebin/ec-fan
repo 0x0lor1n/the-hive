@@ -1,0 +1,15 @@
+#!/bin/sh
+# Fake ec-fan for test-thermal.sh: the mode lives in $FAKE_DIR/mode; FAKE_FAIL names the subcommand that stops.
+echo "ec-fan $*" >> "$FAKE_DIR/calls"
+[ "$1" != --lock ] || shift 2
+raw() { case "$1" in balanced) echo 0x01 ;; cool-bottom) echo 0x02 ;; quiet) echo 0x04 ;; performance) echo 0x08 ;; *) echo 0x00 ;; esac; }
+what=$1${2:+-set}
+case " ${FAKE_FAIL:-} " in
+  *" $what "*) echo "ec-fan: STOPPED: cmd 0x2e: EC busy after 5 s; mailbox index back at 0"; exit 1 ;;
+esac
+case "$what" in
+  mode) m=$(cat "$FAKE_DIR/mode"); echo "mode $m (raw $(raw "$m"))" ;;
+  mode-set) echo "$2" > "$FAKE_DIR/mode"; echo "ec-fan: OK mode $2 (raw $(raw "$2"))" ;;
+  set-set) echo "ec-fan: OK target $2 rpm, tach $2 after 3 s; the EC fan loop is off until \`ec-fan auto\`" ;;
+  auto) echo "ec-fan: OK EC fan loop on" ;;
+esac

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Fake systemctl for test-thermal.sh: is-active exits FAKE_TIMER_RC, start FAKE_START_RC.
+echo "systemctl $*" >> "$FAKE_DIR/calls"
+case "$1" in
+  is-active) exit "${FAKE_TIMER_RC:-0}" ;;
+  start) exit "${FAKE_START_RC:-0}" ;;
+esac
+exit 0
