@@ -223,6 +223,13 @@ refused "no directory for the log" "no directory for $w/nodir/a.txt" "$T/ps" "$T
 refused "the watts log exists" "$w/b.txt.watts exists, not overwriting" "$T/ps" "$T/dmi" load-run $L stress "$w/b.txt"
 : >"$w/c.txt"
 refused "the log exists" "$w/c.txt exists, not overwriting" "$T/ps" "$T/dmi" load-run $L stress "$w/c.txt"
+# uid 0 in the namespace writes past any mode bits; a read-only mount refuses it as fs.protected_regular does.
+printf '#!/bin/sh\nmount -t tmpfs -o ro tmpfs "$1" && shift && exec "$@"\n' >"$T/ro"
+chmod +x "$T/ro"
+mkdir "$w/ro"
+# shellcheck disable=SC2086
+refused "the log cannot be created" "$w/ro/a.txt cannot be created" "$T/ps" "$T/dmi" "$T/ro" "$w/ro" load-run $L stress "$w/ro/a.txt"
+reject "the log cannot be created: the timer untouched" "$(cat "$w/calls")" "systemctl"
 
 new
 # shellcheck disable=SC2086
@@ -639,7 +646,7 @@ rc=$?
 expect "uv-steps, no arguments: usage" "$o" "usage: uv-steps [--stress] [--load <s>] [--frames <n>] [--idle <s>] [--cool <s>]"
 expect "uv-steps, no arguments: the whole usage" "$o" 'The last line is "uv-steps: OK ..." or "uv-steps: STOPPED: ...".'
 is "uv-steps, no arguments: rc 2" "$rc" 2
-for a in "-60" "-60 -100" "60 -100 $w/a.log" "-60 -1x0 $w/a.log" "-060 -100 $w/a.log" "--load 0 -60 -70 $w/a.log" "--load x -60 -70 $w/a.log" "--load 5 -60 -70" "-60 -70 $w/a.log more" "--frames 0 -60 -70 $w/a.log" "--frames 10 --stress -60 -70 $w/a.log" "--stress --frames 10 -60 -70 $w/a.log" "--idle x -60 -70 $w/a.log" "-60 -70 $w/a.log --stress"; do
+for a in "-60" "-60 -100" "60 -100 $w/a.log" "-60 -1x0 $w/a.log" "-060 -100 $w/a.log" "--load 0 -60 -70 $w/a.log" "--load x -60 -70 $w/a.log" "--load 5 -60 -70" "-60 -70 $w/a.log more" "--frames 0 -60 -70 $w/a.log" "--frames 10 --stress -60 -70 $w/a.log" "--stress --frames 10 -60 -70 $w/a.log" "--idle x -60 -70 $w/a.log" "--fan fast -60 -70 $w/a.log" "-60 -70 $w/a.log --stress"; do
   # shellcheck disable=SC2086
   o=$(asroot "$T/ps" "$T/dmi" uv-steps $a 2>&1)
   rc=$?
@@ -670,6 +677,8 @@ srefused "the offset does not read" "the offset could not be read: uv-probe: STO
 : >"$w/c.log"
 o=$(asroot "$T/ps" "$T/dmi" uv-steps -60 -70 "$w/c.log" 2>&1)
 expect "uv-steps, the log exists: not started" "$o" "uv-steps: not started, $w/c.log exists, not overwriting"
+mkdir "$w/ro"
+srefused "the log cannot be created" "$w/ro/a.log cannot be created" "${J}uv-probe rail;" "$T/ps" "$T/dmi" "$T/ro" "$w/ro" uv-steps -60 -70 "$w/ro/a.log"
 
 onestep() { echo "uv-probe rail;uv-set raw $W;uv-set $1;$2;uv-set raw $W;uv-probe rail;"; }
 new
@@ -808,6 +817,16 @@ new
 # shellcheck disable=SC2086
 run 0 FAKE_LOAD_S=1 uv-steps --stress --idle 1 --cool 1 -60 -60 "$w/a.log"
 expect "--stress without --load: 900 s" "$calls" "stress-ng --cpu 0 --verify --timeout 900 --metrics-brief"
+
+new
+cooler
+# shellcheck disable=SC2086
+run 0 uv-steps $STEP --mode performance --fan 4400 -60 -60 "$w/a.log"
+log=$(cat "$w/a.log")
+is "--mode --fan: rc 0" "$rc" 0
+expect "--mode --fan: in the walk line" "$log" "a step is load-run --idle 1 --cool 1 --mode performance --fan 4400 --load 5 --uv <mV> x265v $w/a.log.<mV>"
+is "--mode --fan: the fan held for the reference and the step, the mode set and put back twice" "$(printf '%s\n' "$calls" | grep -cE 'ec-fan (set 4400|auto|mode performance|mode quiet)$')" 8
+expect "--mode --fan: the hold guards in the step" "$(cat "$w/a.log.-60")" "== guard pkg=92,skin=85,mem=65,ngff=65"
 
 new
 # shellcheck disable=SC2086

@@ -327,6 +327,10 @@ fail() {
   finish
 }
 
+# The last refuse before the timer stops. The log is written as root in a
+# directory the caller owns, and fs.protected_regular can refuse that; without
+# this every later tee would say so in place of the log.
+{ : >"$out"; } 2>/dev/null || refuse "$out cannot be created"
 if [ -n "$timer" ]; then
   systemctl is-active --quiet "$timer"
   timer_was=$?

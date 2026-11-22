@@ -8,7 +8,8 @@ MCE='mce\|machine check'
 usage() {
   cat <<'EOF'
 usage: uv-steps [--stress] [--load <s>] [--frames <n>] [--idle <s>] [--cool <s>]
-                [--lock <file>] [--timer <unit>] <from-mV> <to-mV> <log>
+                [--mode <name>] [--fan <rpm>] [--lock <file>] [--timer <unit>]
+                <from-mV> <to-mV> <log>
 
 Walks the core and cache voltage offset down from <from-mV> to <to-mV> in
 10 mV steps, one `load-run --uv <mV>` per step: its guards, samples, watts
@@ -25,7 +26,10 @@ The walk ends at the first step that fails. A step ended by a guard or by
 Ctrl-C stops the walk without a verdict, as does an offset that does not read
 back as the words read at the start. A hang or a reset leaves <log> at the
 step that was running; the offset is then the one the firmware sets at boot.
---idle, --cool, --load, --lock and --timer go to load-run.
+--idle, --cool, --load, --mode, --fan, --lock and --timer go to load-run, so
+with --fan the fan is held at <rpm> during every encode; on the EC's own
+curve the 0 mV encode at 45 W reaches the package guard before the fan
+reaches its top step.
 Reads the offset through uv-probe, the kernel log through journalctl, the
 board file, and what load-run reads. Writes what load-run writes, and <log>,
 which must not exist. Root.
@@ -60,7 +64,7 @@ mces() {
   return 0
 }
 
-stress=0 load='' frames='' idle='' cool='' lock='' timer=''
+stress=0 load='' frames='' idle='' cool='' mode='' fan='' lock='' timer=''
 while [ $# -gt 3 ]; do
   case "$1" in
   --stress)
@@ -72,6 +76,8 @@ while [ $# -gt 3 ]; do
   --frames) frames=$2 ;;
   --idle) idle=$2 ;;
   --cool) cool=$2 ;;
+  --mode) mode=$2 ;;
+  --fan) fan=$2 ;;
   --lock) lock=$2 ;;
   --timer) timer=$2 ;;
   *) break ;;
@@ -80,7 +86,8 @@ while [ $# -gt 3 ]; do
 done
 if [ $# -ne 3 ] || [ -z "$3" ] || ! offset "$1" || ! offset "$2" || { [ -n "$load" ] && ! seconds "$load"; } ||
   { [ -n "$frames" ] && { [ "$stress" -eq 1 ] || ! seconds "$frames"; }; } ||
-  { [ -n "$idle" ] && ! seconds "$idle"; } || { [ -n "$cool" ] && ! seconds "$cool"; }; then
+  { [ -n "$idle" ] && ! seconds "$idle"; } || { [ -n "$cool" ] && ! seconds "$cool"; } ||
+  { [ -n "$fan" ] && ! seconds "$fan"; }; then
   usage >&2
   exit 2
 fi
@@ -100,12 +107,18 @@ case "$cw$kw" in
 0x????????0x????????) ;;
 *) refuse "uv-probe rail gave no two words: $(last "$r")" ;;
 esac
+# The last refuse. The log is written as root in a directory the caller owns,
+# and fs.protected_regular can refuse that; without this every later tee
+# would say so in place of the log.
+{ : >"$out"; } 2>/dev/null || refuse "$out cannot be created"
 
 run=(load-run)
 [ -z "$lock" ] || run+=(--lock "$lock")
 [ -z "$timer" ] || run+=(--timer "$timer")
 [ -z "$idle" ] || run+=(--idle "$idle")
 [ -z "$cool" ] || run+=(--cool "$cool")
+[ -z "$mode" ] || run+=(--mode "$mode")
+[ -z "$fan" ] || run+=(--fan "$fan")
 if [ "$stress" -eq 1 ]; then
   run+=(--load "${load:-$STRESS_S}")
   what=verify
@@ -154,7 +167,12 @@ step() { # offset, log; sets said (load-run's last line) and srail; returns load
   rc=$?
   [ "$aborted" -eq 0 ] || return 1
   lpid=
-  if [ -s "$slog" ]; then said=$(tail -n 1 "$slog"); else said=$(tail -n 1 "$step_err"); fi
+  # A verdict ends the log; anything else (a refuse, a log it could not write) is on stderr.
+  said=$(tail -n 1 "$slog" 2>/dev/null)
+  case "$said" in
+  "load-run: "*) ;;
+  *) said=$(tail -n 1 "$step_err") ;;
+  esac
   if r=$(uv-probe rail 2>&1); then srail=$(printf '%s\n' "$r" | grep -m1 '^core 0x'); else srail="not read: $(last "$r")"; fi
   return "$rc"
 }

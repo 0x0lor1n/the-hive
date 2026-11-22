@@ -215,7 +215,10 @@ deterministic on this machine, and the walk stops without a verdict. With
 for `--load` seconds, no reference. The walk ends at the first step that
 fails; a guard, Ctrl-C or an offset that does not read back stop it without
 a verdict. A hang or a reset ends the walk the same way: `<log>`, synced
-before each step, ends at the step that was running.
+before each step, ends at the step that was running. `--mode` and `--fan`
+go to every `load-run`: at 45 W on the EC's own curve the 0 mV encode meets
+the package guard before the fan reaches its top step, so the walk is run
+with `--fan 4400`.
 
 ## Live probes
 
@@ -492,7 +495,7 @@ No tool here needs the SPI clip. `dump` and `flash` do; their bodies are in
 | `pl1-stat` | command | files | no | `pl1-watch` logs | nothing | - |
 | `uv-probe` | command | board | yes | MSR 0x194, the microcode revision, the offsets through MSR 0x150 | MSR 0x150: read commands; with `accept` each plane's own word written back | 2026-11-22, flash #51: `show`, `rail` |
 | `uv-set` | command | board | yes | MSRs 0x194 and 0x198, sysfs | MSR 0x150: the core and cache offset | none; it writes the offset, not run for acceptance |
-| `uv-steps` | command | board | yes | what `uv-probe rail` reads, the kernel log through journalctl, what `load-run` reads | a log and a `load-run` log pair per step; what `load-run --uv` writes | none; it writes the offset, not run for acceptance |
+| `uv-steps` | command | board | yes | what `uv-probe rail` reads, the kernel log through journalctl, what `load-run` reads | a log and a `load-run` log pair per step; what `load-run --uv`, `--mode` and `--fan` write | 2026-11-22, flash #51, in the stand on AC: `-90 -150`, STOPPED at the 0 mV reference by the package guard (99 C at 114 s, fan at 3700); the log in /tmp was not writable (fs.protected_regular), hence the create check |
 | `selftest` | command | files; user namespaces; `all`: no programmer attached | no | the store copy of `scripts/` and of the board's coreboot directory; with `all` a full dump | a temp dir it removes | - |
 | `ec/re/ec-re.py` | probe | files | no | an EC region slice or full dump | nothing | - |
 | `ec/re/ec-base.py` | probe | files | no | an EC region slice or full dump | nothing | - |

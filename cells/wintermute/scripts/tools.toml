@@ -178,10 +178,10 @@ name = "uv-steps"
 class = "command"
 path = "thermal/uv-steps.sh"
 reads = "what `uv-probe rail` reads, the kernel log through journalctl, what `load-run` reads"
-writes = "a log and a `load-run` log pair per step; what `load-run --uv` writes"
+writes = "a log and a `load-run` log pair per step; what `load-run --uv`, `--mode` and `--fan` write"
 root = true
 runs_on = "board"
-last_run = "none; it writes the offset, not run for acceptance"
+last_run = "2026-11-22, flash #51, in the stand on AC: `-90 -150`, STOPPED at the 0 mV reference by the package guard (99 C at 114 s, fan at 3700); the log in /tmp was not writable (fs.protected_regular), hence the create check"
 harness = "test-thermal"
 
 [[tool]]
