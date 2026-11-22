@@ -1,0 +1,415 @@
+# One row per command and probe of this tree. README.md's Tools table is written
+# from it (`python3 scripts/lib/manifest.py readme`), and `selftest` fails on a
+# script without a row, a row without a script, or a table that differs.
+#
+# name      the command on the devshell PATH; for a probe the file name without its suffix
+# class     command | probe, as README.md defines the two
+# path      the file, below scripts/
+# reads, writes   what the tool's header says, one phrase each
+# root      whether it refuses without root; rootless: the modes that do not need it
+# runs_on   files: on images or logs, on any machine
+#           board: on the board itself, behind the machine gate
+#           any:   on a running machine, no gate
+# state     what has to hold before a run, beyond runs_on
+# harness   the file under tests/ that holds its cases
+# last_run  for board and any: the last run of the tool in this form on a machine,
+#           with the flash on the chip when the machine is the board; `none` until
+#           there is one. A run of the script it was rewritten from does not count.
+#
+# No tool here needs the SPI clip: `dump` and `flash` do, and their bodies are
+# in devshells.nix, outside this file.
+
+# Scripts outside lib/ and tests/ that are imported, not run.
+modules = ["ec/re/ecimage.py"]
+
+[[tool]]
+name = "ec-digest"
+class = "command"
+path = "ec/ec-digest.py"
+reads = "an EC region slice or full dump"
+writes = "the payload digest in place (`fix`)"
+root = false
+runs_on = "files"
+harness = "test-ec-image"
+
+[[tool]]
+name = "ec-tables"
+class = "command"
+path = "ec/ec-tables.py"
+reads = "an EC region slice or full dump"
+writes = "table rows / fan steps in place (`pl-set`, `fan-set`, `patch`)"
+root = false
+runs_on = "files"
+harness = "test-ec-image"
+
+[[tool]]
+name = "ec-kvlog"
+class = "command"
+path = "ec/ec-kvlog.py"
+reads = "full dumps or EC region slices"
+writes = "nothing"
+root = false
+runs_on = "files"
+harness = "test-ec-kvlog"
+
+[[tool]]
+name = "ec-pl-build"
+class = "command"
+path = "ec/ec-pl-build.sh"
+reads = "the clip session's dump, the last slice written"
+writes = "`recon/$BOARD/ec-pre<n>.bin`, `ec-<n>-pl<W>.bin`, copies in the archive"
+root = false
+runs_on = "files"
+harness = "test-ec-image"
+
+[[tool]]
+name = "ec-fan"
+class = "command"
+path = "ec/live/ec-fan.py"
+reads = "the mailbox: tach, fan loop state, thermal mode"
+writes = "the mailbox; fan target and loop switch (`set`, `auto`), the mode byte in VBAT RAM (`mode <name>`)"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-ec-live"
+
+[[tool]]
+name = "ec-pl"
+class = "command"
+path = "ec/live/ec-pl.py"
+reads = "EC memory through the mailbox peek, the words of `[ec.pl]`"
+writes = "the mailbox"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-ec-live"
+
+[[tool]]
+name = "ec-dockcfg"
+class = "command"
+path = "ec/live/ec-dockcfg.py"
+reads = "the mailbox: the dock-config properties"
+writes = "the mailbox; one field of VBAT RAM (`set`)"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-ec-live"
+
+[[tool]]
+name = "fan-log"
+class = "command"
+path = "thermal/fan-log.py"
+reads = "the package thermal zone, EC RAM through ec_sys, the fan block through the mailbox"
+writes = "the EC's sensor select byte, the mailbox, a log (`log`); loads ec_sys with write support"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-ec-live"
+
+[[tool]]
+name = "pl1-watch"
+class = "command"
+path = "thermal/pl1-watch.sh"
+reads = "MSRs through turbostat, sysfs"
+writes = "a log"
+root = true
+rootless = ["sum"]
+runs_on = "board"
+last_run = "none"
+harness = "test-thermal"
+
+[[tool]]
+name = "load-run"
+class = "command"
+path = "thermal/load-run.sh"
+reads = "what `fan-log`, `pl1-watch`, `ec-pl show`, `ec-fan mode` and `uv-probe rail` read"
+writes = "a log and `<log>.watts`; what `fan-log` and `uv-probe` write; the thermal mode (`--mode`), fan target and loop switch (`--fan`), the core and cache offset (`--uv`); stops and starts the unit (`--timer`)"
+root = true
+rootless = ["sum"]
+runs_on = "board"
+last_run = "none"
+harness = "test-thermal"
+
+[[tool]]
+name = "fanlog-stat"
+class = "command"
+path = "thermal/fanlog-stat.py"
+reads = "`fan-log` and `load-run` logs"
+writes = "nothing"
+root = false
+runs_on = "files"
+harness = "test-logstat"
+
+[[tool]]
+name = "pl1-stat"
+class = "command"
+path = "thermal/pl1-stat.py"
+reads = "`pl1-watch` logs"
+writes = "nothing"
+root = false
+runs_on = "files"
+harness = "test-logstat"
+
+[[tool]]
+name = "uv-probe"
+class = "command"
+path = "thermal/uv-probe.py"
+reads = "MSR 0x194, the microcode revision, the offsets through MSR 0x150"
+writes = "MSR 0x150: read commands; with `accept` each plane's own word written back"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-uv"
+
+[[tool]]
+name = "uv-set"
+class = "command"
+path = "thermal/uv-set.py"
+reads = "MSRs 0x194 and 0x198, sysfs"
+writes = "MSR 0x150: the core and cache offset"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-uv"
+
+[[tool]]
+name = "uv-steps"
+class = "command"
+path = "thermal/uv-steps.sh"
+reads = "what `uv-probe rail` reads, the kernel log through journalctl"
+writes = "a log; the core and cache offset through `uv-set`"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-thermal"
+
+[[tool]]
+name = "selftest"
+class = "command"
+path = "selftest.sh"
+reads = "the store copy of `scripts/` and of the board's coreboot directory; with `all` a full dump"
+writes = "a temp dir it removes"
+root = false
+runs_on = "files"
+state = "user namespaces; `all`: no programmer attached"
+
+[[tool]]
+name = "ec-re"
+class = "probe"
+path = "ec/re/ec-re.py"
+reads = "an EC region slice or full dump"
+writes = "nothing"
+root = false
+runs_on = "files"
+
+[[tool]]
+name = "ec-base"
+class = "probe"
+path = "ec/re/ec-base.py"
+reads = "an EC region slice or full dump"
+writes = "nothing"
+root = false
+runs_on = "files"
+
+[[tool]]
+name = "ec-cmd-table"
+class = "probe"
+path = "ec/re/ec-cmd-table.py"
+reads = "an EC region slice or full dump"
+writes = "nothing"
+root = false
+runs_on = "files"
+
+[[tool]]
+name = "ec-mailbox-map"
+class = "probe"
+path = "ec/re/ec-mailbox-map.py"
+reads = "an EC region slice or full dump"
+writes = "nothing"
+root = false
+runs_on = "files"
+
+[[tool]]
+name = "ec-closure"
+class = "probe"
+path = "ec/re/ec-closure.py"
+reads = "an EC region slice or full dump"
+writes = "nothing"
+root = false
+runs_on = "files"
+
+[[tool]]
+name = "ec-rcg"
+class = "probe"
+path = "ec/re/ec-rcg.py"
+reads = "an EC region slice or full dump"
+writes = "nothing"
+root = false
+runs_on = "files"
+
+[[tool]]
+name = "ec-kbdlight"
+class = "probe"
+path = "ec/live/ec-kbdlight.py"
+reads = "the mailbox: the gate bit, the token, the illumination level and state"
+writes = "the mailbox; the gate bit of the keyboard's ECE1117 (`gate`), the token's VBAT field and register bit (`token`); with the gate closed the EC resets its illumination state on every read"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-ec-live"
+
+[[tool]]
+name = "ec-docklist"
+class = "probe"
+path = "ec/live/ec-docklist.py"
+reads = "the mailbox: the dock record list; sysfs USB with a hub id"
+writes = "the mailbox; the EC rebuilds its record list"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-ec-live"
+
+[[tool]]
+name = "bat-log"
+class = "probe"
+path = "thermal/bat-log.py"
+reads = "EC RAM through ec_sys"
+writes = "the EC's battery select byte, a log (`log`); loads ec_sys with write support"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-ec-live"
+
+[[tool]]
+name = "tbt-force-pwr"
+class = "probe"
+path = "platform/tbt-force-pwr.py"
+reads = "the pad's DW0 through `/dev/mem`, sysfs"
+writes = "bit 0 of DW0 (`0`, `1`, `pulse`)"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-platform"
+
+[[tool]]
+name = "tbt-osup"
+class = "probe"
+path = "platform/tbt-osup.py"
+reads = "config space of the controller's upstream port"
+writes = "PCIE2TBT: the command, then 0 (`osup`)"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-platform"
+
+[[tool]]
+name = "pcie-path"
+class = "probe"
+path = "platform/pcie-path.py"
+reads = "config space of the root port and the controller's bridges"
+writes = "the root port's LnkCtl2 target speed and retrain bit (`gen2`, `gen3`)"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-platform"
+
+[[tool]]
+name = "pcie-acs"
+class = "probe"
+path = "platform/pcie-acs.py"
+reads = "config space of the root port"
+writes = "the ACS control dword (`sv0`, `sv1`)"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-platform"
+
+[[tool]]
+name = "igd-backlight"
+class = "probe"
+path = "platform/igd-backlight.py"
+reads = "the iGPU's BAR 0"
+writes = "SOUTH_CHICKEN1 bit 0, the two PWM registers, bit 2 of PP_CONTROL (`on`)"
+root = true
+runs_on = "board"
+state = "`on`: no driver bound to the iGPU"
+last_run = "none"
+harness = "test-platform"
+
+[[tool]]
+name = "hda-coef"
+class = "probe"
+path = "platform/hda-coef.py"
+reads = "the codec through its hwdep node"
+writes = "the coefficient index of each node, set back"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-platform"
+
+[[tool]]
+name = "cmos-dump"
+class = "probe"
+path = "platform/cmos-dump.py"
+reads = "`/dev/port`"
+writes = "the CMOS index ports 0x70 and 0x72"
+root = true
+runs_on = "board"
+last_run = "none"
+harness = "test-platform"
+
+[[tool]]
+name = "dock-state"
+class = "probe"
+path = "platform/dock-state.py"
+reads = "sysfs, the kernel log through journalctl"
+writes = "nothing"
+root = false
+runs_on = "any"
+last_run = "2026-11-22, `show` on a machine that is not the board"
+harness = "test-platform"
+
+[[tool]]
+name = "dock-ec"
+class = "probe"
+path = "platform/dock-ec.py"
+reads = "the dock's EC through fwupdtool"
+writes = "a log; fwupd's queries to every device it knows; stops `fwupd.service`"
+root = true
+runs_on = "any"
+state = "a Dell dock attached"
+last_run = "none"
+harness = "test-platform"
+
+[[tool]]
+name = "dpcd-watch"
+class = "probe"
+path = "platform/dpcd-watch.py"
+reads = "the DPCD through the AUX device nodes"
+writes = "nothing; the reads clear the sink's error counts"
+root = true
+runs_on = "any"
+last_run = "none"
+harness = "test-platform"
+
+[[tool]]
+name = "wol-send"
+class = "probe"
+path = "platform/wol-send.py"
+reads = "nothing"
+writes = "two UDP datagrams"
+root = false
+runs_on = "any"
+state = "a host on the board's network, not the board"
+last_run = "2026-11-22, to the loopback address"
+harness = "test-platform"
+
+[[tool]]
+name = "dell-tokens"
+class = "probe"
+path = "platform/dell-tokens.py"
+reads = "the PE32 body of a BIOS module"
+writes = "nothing"
+root = false
+runs_on = "files"
+harness = "test-platform"

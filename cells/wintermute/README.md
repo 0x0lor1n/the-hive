@@ -199,8 +199,9 @@ Tools
   `ec-kvlog` and `ec-pl-build`, the live EC tools (`ec-fan`, `ec-pl`,
   `ec-dockcfg`), the thermal ones (`fan-log`, `pl1-watch`, `load-run`,
   `fanlog-stat`, `pl1-stat`) and the voltage-offset ones (`uv-probe`,
-  `uv-set`, `uv-steps`), and `selftest`, which runs their harnesses on
-  fakes and on a dump; `scripts/README.md` has the contract,
+  `uv-set`, `uv-steps`), and `selftest`, which holds the manifest
+  `scripts/tools.toml` (a row per tool) against the tree and runs the
+  harnesses on fakes and on a dump; `scripts/README.md` has the contract,
   `scripts/boards/` every value they take from the board (`BOARD`, default
   `xeon`).
 

@@ -32,14 +32,17 @@ body.
                  fan block calls (`ecfan.py`), EC RAM through ec_sys
                  (`ecram.py`), the CPU's overclocking mailbox
                  (`ocmailbox.py`), PCI config space and register windows
-                 through sysfs (`pcibus.py`)
+                 through sysfs (`pcibus.py`), the manifest's check and
+                 table writer (`manifest.py`)
     boards/      one data file per board, `boards/$BOARD.toml`
     tests/       harnesses, the fake EC, `fakebin/`: stand-ins for
                  turbostat, the EC and undervolt commands, the loads,
                  journalctl and systemctl, and `portmodel/`: port models
                  and stub headers the board's coreboot EC code compiles
                  against
-    selftest.sh  body of the `selftest` command: runs the harnesses
+    tools.toml   the manifest: one row per command and probe
+    selftest.sh  body of the `selftest` command: checks the manifest, runs
+                 the harnesses
 
 A board is selected by `BOARD` the way `recon/$BOARD/` already is (default
 `xeon`). A `BOARD` with no data file is a refusal. Only `xeon` has one.
@@ -324,11 +327,21 @@ show (which device a register drives) is not in it.
 
 ## Harnesses
 
-`selftest fakes` runs every harness below that needs no image and prints
-each one's last line, then `selftest: OK` or `selftest: STOPPED:` with the
-names of the failed ones; `selftest all <dump>` adds the two that need an
-image, on a full dump of this board. Both run the store copy of the tree, as
-the commands do, so an edit is seen after the shell is entered again.
+`selftest fakes` checks the manifest, then runs every harness below that
+needs no image, and prints the last line of each, then `selftest: OK` or
+`selftest: STOPPED:` with the names of the failed ones; `selftest all <dump>`
+adds the two that need an image, on a full dump of this board. Both run the
+store copy of the tree, as the commands do, so an edit is seen after the
+shell is entered again.
+
+The manifest check (`python3 scripts/lib/manifest.py check`) fails on a
+script outside `lib/` and `tests/` without a row in `tools.toml`, a row
+without its script or its harness file, a harness `selftest` does not run,
+and a Tools table below that is not the one the rows give. Inside `selftest`
+it also holds the command rows against the commands the devshell builds and
+runs every command and probe once with no argument: usage on stderr, nothing
+on stdout, exit 2. It does not read a tool's header: that a row's `reads`
+and `writes` say what the tool does is checked by whoever edits the row.
 
 `bash scripts/tests/test-ec-image.sh <dump>` runs `ec-pl-build`,
 `ec-tables`, `ec-digest` and `flash --ec` as the devshell builds them, so it
@@ -395,6 +408,13 @@ also runs `tests/fakebin/uv-probe` and `uv-set` and wants their output equal
 to the real tools' on the same mailbox. The fake MSR stores what it is sent;
 which planes and offsets a real CPU accepts is not in it.
 
+`python3 scripts/tests/test-logstat.py` runs `fanlog-stat` and `pl1-stat` on
+logs it writes in the line forms of `fan-log`, `load-run` and `pl1-watch`:
+samples with a `?`, a log without its head or without the limit in it, one
+without the LimRsn column, each refusal. The count of samples at the limit
+has to equal what `pl1-watch sum` gives for the same log. The logs are
+written by hand from the tools' format strings, not taken from a board.
+
 `bash scripts/tests/test-thermal.sh` runs the `pl1-watch`, `load-run` and
 `uv-steps` bodies as the devshell wraps them, as uid 0 in a user namespace,
 with `tests/fakebin/` first on `PATH` and the sample step cut to 1 s: every
@@ -413,42 +433,59 @@ version's source, no real failure was seen.
 
 ## Tools
 
-| tool | class | reads | writes | root |
-| --- | --- | --- | --- | --- |
-| `ec-digest` | command | an EC region slice or full dump | the payload digest in place (`fix`) | no |
-| `ec-tables` | command | an EC region slice or full dump | table rows / fan steps in place (`pl-set`, `fan-set`, `patch`) | no |
-| `ec-kvlog` | command | full dumps or EC region slices | nothing | no |
-| `ec-pl-build` | command | the clip session's dump, the last slice written | `recon/$BOARD/ec-pre<n>.bin`, `ec-<n>-pl<W>.bin`, copies in the archive | no |
-| `ec-fan` | command | the mailbox: tach, fan loop state, thermal mode | the mailbox; fan target and loop switch (`set`, `auto`), the mode byte in VBAT RAM (`mode <name>`) | yes |
-| `ec-pl` | command | EC memory through the mailbox peek, the words of `[ec.pl]` | the mailbox | yes |
-| `ec-dockcfg` | command | the mailbox: the dock-config properties | the mailbox; one field of VBAT RAM (`set`) | yes |
-| `fan-log` | command | the package thermal zone, EC RAM through ec_sys, the fan block through the mailbox | the EC's sensor select byte, the mailbox, a log (`log`); loads ec_sys with write support | yes |
-| `pl1-watch` | command | MSRs through turbostat, sysfs | a log | yes (`sum`: no) |
-| `load-run` | command | what `fan-log`, `pl1-watch`, `ec-pl show`, `ec-fan mode` and `uv-probe rail` read | a log and `<log>.watts`; what `fan-log` and `uv-probe` write; the thermal mode (`--mode`), fan target and loop switch (`--fan`), the core and cache offset (`--uv`); stops and starts the unit (`--timer`) | yes (`sum`: no) |
-| `fanlog-stat` | command | `fan-log` and `load-run` logs | nothing | no |
-| `pl1-stat` | command | `pl1-watch` logs | nothing | no |
-| `uv-probe` | command | MSR 0x194, the microcode revision, the offsets through MSR 0x150 | MSR 0x150: read commands; with `accept` each plane's own word written back | yes |
-| `uv-set` | command | MSRs 0x194 and 0x198, sysfs | MSR 0x150: the core and cache offset | yes |
-| `uv-steps` | command | what `uv-probe rail` reads, the kernel log through journalctl | a log; the core and cache offset through `uv-set` | yes |
-| `selftest` | command | the store copy of `scripts/` and of the board's coreboot directory; with `all` a full dump | a temp dir it removes | no |
-| `ec/re/ec-re.py` | probe | an EC region slice or full dump | nothing | no |
-| `ec/re/ec-base.py` | probe | an EC region slice or full dump | nothing | no |
-| `ec/re/ec-cmd-table.py` | probe | an EC region slice or full dump | nothing | no |
-| `ec/re/ec-mailbox-map.py` | probe | an EC region slice or full dump | nothing | no |
-| `ec/re/ec-closure.py` | probe | an EC region slice or full dump | nothing | no |
-| `ec/re/ec-rcg.py` | probe | an EC region slice or full dump | nothing | no |
-| `ec/live/ec-kbdlight.py` | probe | the mailbox: the gate bit, the token, the illumination level and state | the mailbox; the gate bit of the keyboard's ECE1117 (`gate`), the token's VBAT field and register bit (`token`); with the gate closed the EC resets its illumination state on every read | yes |
-| `ec/live/ec-docklist.py` | probe | the mailbox: the dock record list; sysfs USB with a hub id | the mailbox; the EC rebuilds its record list | yes |
-| `thermal/bat-log.py` | probe | EC RAM through ec_sys | the EC's battery select byte, a log (`log`); loads ec_sys with write support | yes |
-| `platform/tbt-force-pwr.py` | probe | the pad's DW0 through `/dev/mem`, sysfs | bit 0 of DW0 (`0`, `1`, `pulse`) | yes |
-| `platform/tbt-osup.py` | probe | config space of the controller's upstream port | PCIE2TBT: the command, then 0 (`osup`) | yes |
-| `platform/pcie-path.py` | probe | config space of the root port and the controller's bridges | the root port's LnkCtl2 target speed and retrain bit (`gen2`, `gen3`) | yes |
-| `platform/pcie-acs.py` | probe | config space of the root port | the ACS control dword (`sv0`, `sv1`) | yes |
-| `platform/igd-backlight.py` | probe | the iGPU's BAR 0 | SOUTH_CHICKEN1 bit 0, the two PWM registers, bit 2 of PP_CONTROL (`on`) | yes |
-| `platform/hda-coef.py` | probe | the codec through its hwdep node | the coefficient index of each node, set back | yes |
-| `platform/cmos-dump.py` | probe | `/dev/port` | the CMOS index ports 0x70 and 0x72 | yes |
-| `platform/dock-state.py` | probe | sysfs, the kernel log through journalctl | nothing | no |
-| `platform/dock-ec.py` | probe | the dock's EC through fwupdtool | a log; fwupd's queries to every device it knows; stops `fwupd.service` | yes |
-| `platform/dpcd-watch.py` | probe | the DPCD through the AUX device nodes | nothing; the reads clear the sink's error counts | yes |
-| `platform/wol-send.py` | probe | nothing | two UDP datagrams | no |
-| `platform/dell-tokens.py` | probe | the PE32 body of a BIOS module | nothing | no |
+`tools.toml` holds a row per tool; its head explains the keys. The table is
+written from it by `python3 scripts/lib/manifest.py readme`, so a change goes
+into the row, not here.
+
+- `runs on`: `files` is an image or a log, on any machine; `board` is the
+  board itself, behind the machine gate; `any` is a running machine with no
+  gate. What else has to hold comes after the semicolon.
+- `last run`: the last run on a machine of the tool as it is in this tree.
+  `none` means it has only run on its fakes; a run of the script it was
+  rewritten from is not counted. `-` for a tool that runs on files.
+
+No tool here needs the SPI clip. `dump` and `flash` do; their bodies are in
+`devshells.nix`.
+
+<!-- tools: written by `python3 scripts/lib/manifest.py readme` from tools.toml -->
+| tool | class | runs on | root | reads | writes | last run |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ec-digest` | command | files | no | an EC region slice or full dump | the payload digest in place (`fix`) | - |
+| `ec-tables` | command | files | no | an EC region slice or full dump | table rows / fan steps in place (`pl-set`, `fan-set`, `patch`) | - |
+| `ec-kvlog` | command | files | no | full dumps or EC region slices | nothing | - |
+| `ec-pl-build` | command | files | no | the clip session's dump, the last slice written | `recon/$BOARD/ec-pre<n>.bin`, `ec-<n>-pl<W>.bin`, copies in the archive | - |
+| `ec-fan` | command | board | yes | the mailbox: tach, fan loop state, thermal mode | the mailbox; fan target and loop switch (`set`, `auto`), the mode byte in VBAT RAM (`mode <name>`) | none |
+| `ec-pl` | command | board | yes | EC memory through the mailbox peek, the words of `[ec.pl]` | the mailbox | none |
+| `ec-dockcfg` | command | board | yes | the mailbox: the dock-config properties | the mailbox; one field of VBAT RAM (`set`) | none |
+| `fan-log` | command | board | yes | the package thermal zone, EC RAM through ec_sys, the fan block through the mailbox | the EC's sensor select byte, the mailbox, a log (`log`); loads ec_sys with write support | none |
+| `pl1-watch` | command | board | yes (`sum`: no) | MSRs through turbostat, sysfs | a log | none |
+| `load-run` | command | board | yes (`sum`: no) | what `fan-log`, `pl1-watch`, `ec-pl show`, `ec-fan mode` and `uv-probe rail` read | a log and `<log>.watts`; what `fan-log` and `uv-probe` write; the thermal mode (`--mode`), fan target and loop switch (`--fan`), the core and cache offset (`--uv`); stops and starts the unit (`--timer`) | none |
+| `fanlog-stat` | command | files | no | `fan-log` and `load-run` logs | nothing | - |
+| `pl1-stat` | command | files | no | `pl1-watch` logs | nothing | - |
+| `uv-probe` | command | board | yes | MSR 0x194, the microcode revision, the offsets through MSR 0x150 | MSR 0x150: read commands; with `accept` each plane's own word written back | none |
+| `uv-set` | command | board | yes | MSRs 0x194 and 0x198, sysfs | MSR 0x150: the core and cache offset | none |
+| `uv-steps` | command | board | yes | what `uv-probe rail` reads, the kernel log through journalctl | a log; the core and cache offset through `uv-set` | none |
+| `selftest` | command | files; user namespaces; `all`: no programmer attached | no | the store copy of `scripts/` and of the board's coreboot directory; with `all` a full dump | a temp dir it removes | - |
+| `ec/re/ec-re.py` | probe | files | no | an EC region slice or full dump | nothing | - |
+| `ec/re/ec-base.py` | probe | files | no | an EC region slice or full dump | nothing | - |
+| `ec/re/ec-cmd-table.py` | probe | files | no | an EC region slice or full dump | nothing | - |
+| `ec/re/ec-mailbox-map.py` | probe | files | no | an EC region slice or full dump | nothing | - |
+| `ec/re/ec-closure.py` | probe | files | no | an EC region slice or full dump | nothing | - |
+| `ec/re/ec-rcg.py` | probe | files | no | an EC region slice or full dump | nothing | - |
+| `ec/live/ec-kbdlight.py` | probe | board | yes | the mailbox: the gate bit, the token, the illumination level and state | the mailbox; the gate bit of the keyboard's ECE1117 (`gate`), the token's VBAT field and register bit (`token`); with the gate closed the EC resets its illumination state on every read | none |
+| `ec/live/ec-docklist.py` | probe | board | yes | the mailbox: the dock record list; sysfs USB with a hub id | the mailbox; the EC rebuilds its record list | none |
+| `thermal/bat-log.py` | probe | board | yes | EC RAM through ec_sys | the EC's battery select byte, a log (`log`); loads ec_sys with write support | none |
+| `platform/tbt-force-pwr.py` | probe | board | yes | the pad's DW0 through `/dev/mem`, sysfs | bit 0 of DW0 (`0`, `1`, `pulse`) | none |
+| `platform/tbt-osup.py` | probe | board | yes | config space of the controller's upstream port | PCIE2TBT: the command, then 0 (`osup`) | none |
+| `platform/pcie-path.py` | probe | board | yes | config space of the root port and the controller's bridges | the root port's LnkCtl2 target speed and retrain bit (`gen2`, `gen3`) | none |
+| `platform/pcie-acs.py` | probe | board | yes | config space of the root port | the ACS control dword (`sv0`, `sv1`) | none |
+| `platform/igd-backlight.py` | probe | board; `on`: no driver bound to the iGPU | yes | the iGPU's BAR 0 | SOUTH_CHICKEN1 bit 0, the two PWM registers, bit 2 of PP_CONTROL (`on`) | none |
+| `platform/hda-coef.py` | probe | board | yes | the codec through its hwdep node | the coefficient index of each node, set back | none |
+| `platform/cmos-dump.py` | probe | board | yes | `/dev/port` | the CMOS index ports 0x70 and 0x72 | none |
+| `platform/dock-state.py` | probe | any | no | sysfs, the kernel log through journalctl | nothing | 2026-11-22, `show` on a machine that is not the board |
+| `platform/dock-ec.py` | probe | any; a Dell dock attached | yes | the dock's EC through fwupdtool | a log; fwupd's queries to every device it knows; stops `fwupd.service` | none |
+| `platform/dpcd-watch.py` | probe | any | yes | the DPCD through the AUX device nodes | nothing; the reads clear the sink's error counts | none |
+| `platform/wol-send.py` | probe | any; a host on the board's network, not the board | no | nothing | two UDP datagrams | 2026-11-22, to the loopback address |
+| `platform/dell-tokens.py` | probe | files | no | the PE32 body of a BIOS module | nothing | - |
+
+<!-- /tools -->

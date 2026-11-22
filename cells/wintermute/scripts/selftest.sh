@@ -1,20 +1,24 @@
-# Body of the selftest devshell command; devshells.nix sets $scripts and $mainboards ahead of it.
+# Body of the selftest devshell command; devshells.nix sets $scripts, $mainboards and $commands ahead of it.
 
 usage() {
   cat <<'EOF'
 usage: selftest fakes | selftest all <dump>
 
-Runs the harnesses under scripts/tests/ on the tree this shell was built from.
-  fakes        the ones that need no image: the mailbox session, the live EC
-               tools and the platform probes on their fakes, the undervolt
-               tools, the board's coreboot EC code on port models, the thermal
-               run scripts (those run in real time, about five minutes)
+Checks the manifest, then runs the harnesses under scripts/tests/, on the tree
+this shell was built from.
+  fakes        the manifest (scripts/tools.toml against the tree, README.md
+               and the devshell's commands; every tool run once with no
+               argument), then the harnesses that need no image: the mailbox
+               session, the live EC tools and the platform probes on their
+               fakes, the undervolt tools, the log readers, the board's
+               coreboot EC code on port models, the thermal run scripts
+               (those run in real time, about five minutes)
   all <dump>   those, then the EC image tools on a full 16 MiB dump of this
                board whose EC region passes its digests
 Reads the dump and the board file. Writes a temp dir it removes. Opens no
 device; needs no root, user namespaces for the thermal harness, and no
 programmer attached for `all`.
-Prints each harness's last line, and its failed cases if it has any.
+Prints the last line of each, and its failed cases if it has any.
 The last line is "selftest: OK ..." or "selftest: STOPPED: ...".
 EOF
 }
@@ -60,10 +64,14 @@ one() {
   tail -n 1 "$work/$name.out"
 }
 
+# selftest is a row too and not among its own runtimeInputs: its directory goes on PATH for the bare run.
+# shellcheck disable=SC2086
+one manifest env PATH="${0%/*}:$PATH" python3 -B "$scripts/lib/manifest.py" check $commands selftest
 one test-ecmailbox python3 -B "$scripts/tests/test-ecmailbox.py"
 one test-ec-live python3 -B "$scripts/tests/test-ec-live.py"
 one test-platform python3 -B "$scripts/tests/test-platform.py"
 one test-uv python3 -B "$scripts/tests/test-uv.py"
+one test-logstat python3 -B "$scripts/tests/test-logstat.py"
 one test-coreboot-ec python3 -B "$scripts/tests/test-coreboot-ec.py" "$mainboards/$mainboard"
 one test-thermal bash "$scripts/tests/test-thermal.sh"
 if [ "$1" = all ]; then
@@ -76,4 +84,4 @@ if [ -n "$failed" ]; then
   echo "selftest: STOPPED: failed:$failed"
   exit 1
 fi
-echo "selftest: OK $ran harnesses, $cases cases"
+echo "selftest: OK the manifest and $((ran - 1)) harnesses, $cases cases"

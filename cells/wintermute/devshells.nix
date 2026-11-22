@@ -240,14 +240,18 @@
       '';
   };
 
+  # Every command whose body is under scripts/; selftest holds the list against scripts/tools.toml.
+  scriptCommands = [ec-tables ec-digest ec-kvlog ec-pl-build ec-fan ec-pl ec-dockcfg fan-log fanlog-stat pl1-watch pl1-stat load-run uv-probe uv-set uv-steps];
+
   # The harnesses run the store copy of scripts/, as the commands do; test-ec-image runs the commands themselves.
   selftest = pkgs.writeShellApplication {
     name = "selftest";
-    runtimeInputs = with pkgs; [coreutils diffutils findutils gawk gnugrep gnused util-linux procps python3 gcc ec-tables ec-digest ec-pl-build flash];
+    runtimeInputs = with pkgs; [coreutils diffutils findutils gawk gnugrep gnused util-linux procps python3 gcc flash] ++ scriptCommands;
     text =
       ''
         scripts=${./scripts}
         mainboards=${./coreboot}/src/mainboard
+        commands="${pkgs.lib.concatMapStringsSep " " (c: c.name) scriptCommands}"
       ''
       + builtins.readFile ./scripts/selftest.sh;
   };
@@ -360,66 +364,53 @@
 in {
   wintermute = pkgs.mkShellNoCC {
     name = "wintermute";
-    packages = with pkgs; [
-      # dump / flash
-      flashrom
-      flashprog
-      cell.packages.inteltool
-      # coreboot utils: ifdtool, cbfstool, cbmem, nvramtool, inteltool, intelmetool, superiotool, ectool
-      coreboot-utils
-      intelp2m
-      me_cleaner
-      # stock BIOS surgery: FSP, VBT, microcode extraction
-      uefitool
-      uefi-firmware-parser
-      binwalk
-      # live-system recon
-      msr-tools
-      dmidecode
-      pciutils
-      usbutils
-      i2c-tools
-      acpica-tools
-      # build
-      coreboot-toolchain.i386 # coreboot proper (romstage/ramstage are 32-bit)
-      coreboot-toolchain.x64 # 64-bit payloads (edk2)
-      gnumake
-      # capstone: scripts/ec/re/
-      (python3.withPackages (p: [p.capstone]))
-      pkg-config
-      ncurses # menuconfig
-      flex
-      bison
-      openssl
-      zlib
-      # serial (payload console via USB-UART if we get one)
-      picocom
-      # helpers
-      recon
-      dump
-      inspect
-      extract-vbios
-      flash
-      ec-tables
-      ec-digest
-      ec-kvlog
-      ec-pl-build
-      ec-fan
-      ec-pl
-      ec-dockcfg
-      fan-log
-      fanlog-stat
-      pl1-watch
-      pl1-stat
-      load-run
-      uv-probe
-      uv-set
-      uv-steps
-      selftest
-      bench
-      dev
-      alejandra
-    ];
+    packages = with pkgs;
+      [
+        # dump / flash
+        flashrom
+        flashprog
+        cell.packages.inteltool
+        # coreboot utils: ifdtool, cbfstool, cbmem, nvramtool, inteltool, intelmetool, superiotool, ectool
+        coreboot-utils
+        intelp2m
+        me_cleaner
+        # stock BIOS surgery: FSP, VBT, microcode extraction
+        uefitool
+        uefi-firmware-parser
+        binwalk
+        # live-system recon
+        msr-tools
+        dmidecode
+        pciutils
+        usbutils
+        i2c-tools
+        acpica-tools
+        # build
+        coreboot-toolchain.i386 # coreboot proper (romstage/ramstage are 32-bit)
+        coreboot-toolchain.x64 # 64-bit payloads (edk2)
+        gnumake
+        # capstone: scripts/ec/re/
+        (python3.withPackages (p: [p.capstone]))
+        pkg-config
+        ncurses # menuconfig
+        flex
+        bison
+        openssl
+        zlib
+        # serial (payload console via USB-UART if we get one)
+        picocom
+        # helpers
+        recon
+        dump
+        inspect
+        extract-vbios
+        flash
+        selftest
+        bench
+        dev
+        alejandra
+      ]
+      ++ scriptCommands;
     shellHook = ''
       export COREBOOT_SRC=${inputs.coreboot}
       export DEGUARD_SRC=${inputs.deguard}
@@ -440,7 +431,7 @@ in {
       echo "  fan-log | pl1-watch | load-run    root: temperatures and fan per 5 s, package W against the limit, one logged load with guards"
       echo "  fanlog-stat | pl1-stat            per-minute figures of those logs"
       echo "  uv-probe | uv-set | uv-steps      root: the CPU's voltage offset read, set, walked down under a verified load"
-      echo "  selftest fakes | all <dump>       the harnesses under scripts/tests/: on fakes (about five minutes), plus the EC image tools on a dump"
+      echo "  selftest fakes | all <dump>       scripts/tools.toml against the tree, then the harnesses under scripts/tests/: on fakes (about five minutes), plus the EC image tools on a dump"
       echo "  python3 scripts/ec/re/<probe>     the EC's code: disassembly, command table, what a handler reaches (scripts/README.md)"
       echo "  python3 scripts/ec/live/<probe>   root, by path: keyboard illumination, the dock record list; scripts/thermal/bat-log.py"
       echo "  python3 scripts/platform/<probe>  by path, most as root: Thunderbolt power pad, root port and mailbox, backlight, codec, CMOS, dock, DPCD"
