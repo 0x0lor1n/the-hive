@@ -111,7 +111,12 @@ in {
     buildInputs = old.buildInputs ++ [pkgs.libdrm];
   });
   cage-10bpc = pkgs.cage.overrideAttrs (old: {
-    patches = (old.patches or []) ++ [./packages/cage/render-10bpc.patch];
+    patches =
+      (old.patches or [])
+      ++ [
+        ./packages/cage/render-10bpc.patch
+        ./packages/cage/output-destroy-on-exit.patch
+      ];
     buildInputs = old.buildInputs ++ [pkgs.libdrm];
   });
 
