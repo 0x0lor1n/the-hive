@@ -16,6 +16,10 @@ discrete controller, or the root ports the kernel links to a controller
 inside the CPU. So the probe runs on any machine, the one a dock is compared
 against included. Takes nothing from the board file and has no machine gate.
 
+The kernel's `SerialNumber:` lines are left out. The manufacturer and product
+strings are printed as the devices give them, and some hold a unit's own
+number: read the output before it is published.
+
 Reads sysfs and the kernel log through journalctl.
 """
 import glob
@@ -133,11 +137,13 @@ def journal(since):
     lines = r.stdout.splitlines()
     if since:
         lines = [ln for ln in lines if "FIFO underrun" not in ln]
+    else:
+        lines = [ln for ln in lines if BUS_LINES.search(ln)]
+    lines = [ln for ln in lines if "SerialNumber:" not in ln]
+    if since:
         if len(lines) > SINCE_LINES:
             print(f"the first {SINCE_LINES} of {len(lines)} lines:")
         lines = lines[:SINCE_LINES]
-    else:
-        lines = [ln for ln in lines if BUS_LINES.search(ln)]
     print("\n".join(lines))
     return len(lines), None
 

@@ -218,9 +218,9 @@ The two under `ec/live/` are mailbox sessions and take `--lock` and
 30 s watch of the hub. `bat-log` uses EC RAM through ec_sys only: no
 mailbox, no canary, the DMI product is its one gate.
 
-None of the three has run on a board in this form. `ec-kbdlight` and
-`ec-docklist` send what their predecessors sent on one board each, behind
-the session's canary peek; `bat-log` has no run at all.
+`bat-log once` has run on the board. `ec-kbdlight` and `ec-docklist` have
+not in this form: they send what their predecessors sent on one board each,
+behind the session's canary peek.
 
 `ec-kbdlight show` is not free of effect while the gate bit reads 1: each
 refused illumination command puts the EC's illumination state in RAM back to
@@ -247,9 +247,13 @@ Five have no machine gate and take nothing from the board file, so they run
 on a machine a dock or a display is compared against: `dock-state`,
 `dock-ec`, `dpcd-watch`, `wol-send`, `dell-tokens`.
 
-None has run on a board in this form. Each is a rewrite of a script that
-ran on one board, except `igd-backlight on`, whose original has no recorded
-run, and `wol-send`, whose one recorded run is a loopback.
+The modes that read have run on the board, `tbt-force-pwr show` excepted
+(below); the Tools table has each under `last run`. No mode that changes a
+setting has run in this form (`0`, `1`, `pulse`, `osup`, `gen2`, `gen3`,
+`sv0`, `sv1`, `on`), nor has `dock-ec`.
+Each is a rewrite of a script that ran on one board, except
+`igd-backlight on`, whose original has no recorded run, and `wol-send`,
+whose one recorded run is a loopback.
 
 What a run changes that its name does not say:
 
@@ -266,10 +270,16 @@ What a run changes that its name does not say:
   board resets. On the one recorded run the root port's link stayed up with
   the pad low; what it does to a controller that answers is not recorded.
 - `pcie-path gen2 | gen3` and `pcie-acs sv0 | sv1` last until the next reset.
+- `dock-state` leaves out the kernel's `SerialNumber:` lines, and prints the
+  manufacturer and product strings as the devices give them. Some hold a
+  unit's own number: read the output before you publish it.
 
-`tbt-force-pwr` and `igd-backlight` map registers from `/dev/mem` and a BAR.
-A kernel with `CONFIG_IO_STRICT_DEVMEM` refuses a range a driver has
-claimed; `iomem=relaxed` on the kernel command line lifts that.
+`tbt-force-pwr` maps the pad's registers from `/dev/mem`. A kernel with
+`CONFIG_IO_STRICT_DEVMEM` refuses a range a driver has claimed. On this
+board the pinctrl driver is bound and `show` was refused with `Operation not
+permitted`; `iomem=relaxed` on the kernel command line is the way past it,
+and with it the probe has not run. `igd-backlight` maps BAR 0 through sysfs;
+`show` reads with i915 bound.
 
 `dell-tokens` wants the PE32 body of one module, not the BIOS region: the
 modules are compressed inside it. `uefiextract <region> all` writes the
@@ -399,7 +409,8 @@ run on them; the codec, the CMOS ports, `fwupdtool`, `journalctl` and the
 socket are stand-ins. It covers every refusal, a register that keeps its
 value after a write, a controller that answers OS_UP late, not at all, or
 drops off the bus, Ctrl-C in the two probes that leave a register changed
-for a while, and that `dock-ec` prints no serial and no service tag. It
+for a while, that `dock-ec` prints no serial and no service tag, and that
+`dock-state` prints no `SerialNumber:` line of the kernel log. It
 shows the order of writes and what is left behind. Whether a real register
 takes a write, the timing, and what the kernel permits are not in it.
 
@@ -443,9 +454,11 @@ into the row, not here.
 - `runs on`: `files` is an image or a log, on any machine; `board` is the
   board itself, behind the machine gate; `any` is a running machine with no
   gate. What else has to hold comes after the semicolon.
-- `last run`: the last run on a machine of the tool as it is in this tree.
-  `none` means it has only run on its fakes; a run of the script it was
-  rewritten from is not counted. `-` for a tool that runs on files.
+- `last run`: the last run on a machine of the tool as it is in this tree,
+  with the flash on the chip and the modes run; a mode not named there has
+  not run. `none` means it has only run on its fakes, and why follows the
+  semicolon; a run of the script it was rewritten from is not counted. `-`
+  for a tool that runs on files.
 
 No tool here needs the SPI clip. `dump` and `flash` do; their bodies are in
 `devshells.nix`.
@@ -457,17 +470,17 @@ No tool here needs the SPI clip. `dump` and `flash` do; their bodies are in
 | `ec-tables` | command | files | no | an EC region slice or full dump | table rows / fan steps in place (`pl-set`, `fan-set`, `patch`) | - |
 | `ec-kvlog` | command | files | no | full dumps or EC region slices | nothing | - |
 | `ec-pl-build` | command | files | no | the clip session's dump, the last slice written | `recon/$BOARD/ec-pre<n>.bin`, `ec-<n>-pl<W>.bin`, copies in the archive | - |
-| `ec-fan` | command | board | yes | the mailbox: tach, fan loop state, thermal mode | the mailbox; fan target and loop switch (`set`, `auto`), the mode byte in VBAT RAM (`mode <name>`) | none |
-| `ec-pl` | command | board | yes | EC memory through the mailbox peek, the words of `[ec.pl]` | the mailbox | none |
-| `ec-dockcfg` | command | board | yes | the mailbox: the dock-config properties | the mailbox; one field of VBAT RAM (`set`) | none |
-| `fan-log` | command | board | yes | the package thermal zone, EC RAM through ec_sys, the fan block through the mailbox | the EC's sensor select byte, the mailbox, a log (`log`); loads ec_sys with write support | none |
-| `pl1-watch` | command | board | yes (`sum`: no) | MSRs through turbostat, sysfs | a log | none |
-| `load-run` | command | board | yes (`sum`: no) | what `fan-log`, `pl1-watch`, `ec-pl show`, `ec-fan mode` and `uv-probe rail` read | a log and `<log>.watts`; what `fan-log` and `uv-probe` write; the thermal mode (`--mode`), fan target and loop switch (`--fan`), the core and cache offset (`--uv`); stops and starts the unit (`--timer`) | none |
+| `ec-fan` | command | board | yes | the mailbox: tach, fan loop state, thermal mode | the mailbox; fan target and loop switch (`set`, `auto`), the mode byte in VBAT RAM (`mode <name>`) | 2026-11-22, flash #51: `rpm`, `loop`, `mode` |
+| `ec-pl` | command | board | yes | EC memory through the mailbox peek, the words of `[ec.pl]` | the mailbox | 2026-11-22, flash #51: `show` |
+| `ec-dockcfg` | command | board | yes | the mailbox: the dock-config properties | the mailbox; one field of VBAT RAM (`set`) | 2026-11-22, flash #51: `get` |
+| `fan-log` | command | board | yes | the package thermal zone, EC RAM through ec_sys, the fan block through the mailbox | the EC's sensor select byte, the mailbox, a log (`log`); loads ec_sys with write support | 2026-11-22, flash #51: `once`, alone and under `load-run` |
+| `pl1-watch` | command | board | yes (`sum`: no) | MSRs through turbostat, sysfs | a log | 2026-11-22, flash #51: under `load-run`; `sum` |
+| `load-run` | command | board | yes (`sum`: no) | what `fan-log`, `pl1-watch`, `ec-pl show`, `ec-fan mode` and `uv-probe rail` read | a log and `<log>.watts`; what `fan-log` and `uv-probe` write; the thermal mode (`--mode`), fan target and loop switch (`--fan`), the core and cache offset (`--uv`); stops and starts the unit (`--timer`) | 2026-11-22, flash #51, on AC: `idle` to its end; `stress` and `x265` stopped by the package guard at 100 C, another load running; `sum` |
 | `fanlog-stat` | command | files | no | `fan-log` and `load-run` logs | nothing | - |
 | `pl1-stat` | command | files | no | `pl1-watch` logs | nothing | - |
-| `uv-probe` | command | board | yes | MSR 0x194, the microcode revision, the offsets through MSR 0x150 | MSR 0x150: read commands; with `accept` each plane's own word written back | none |
-| `uv-set` | command | board | yes | MSRs 0x194 and 0x198, sysfs | MSR 0x150: the core and cache offset | none |
-| `uv-steps` | command | board | yes | what `uv-probe rail` reads, the kernel log through journalctl | a log; the core and cache offset through `uv-set` | none |
+| `uv-probe` | command | board | yes | MSR 0x194, the microcode revision, the offsets through MSR 0x150 | MSR 0x150: read commands; with `accept` each plane's own word written back | 2026-11-22, flash #51: `show`, `rail` |
+| `uv-set` | command | board | yes | MSRs 0x194 and 0x198, sysfs | MSR 0x150: the core and cache offset | none; it writes the offset, not run for acceptance |
+| `uv-steps` | command | board | yes | what `uv-probe rail` reads, the kernel log through journalctl | a log; the core and cache offset through `uv-set` | none; it writes the offset, not run for acceptance |
 | `selftest` | command | files; user namespaces; `all`: no programmer attached | no | the store copy of `scripts/` and of the board's coreboot directory; with `all` a full dump | a temp dir it removes | - |
 | `ec/re/ec-re.py` | probe | files | no | an EC region slice or full dump | nothing | - |
 | `ec/re/ec-base.py` | probe | files | no | an EC region slice or full dump | nothing | - |
@@ -475,19 +488,19 @@ No tool here needs the SPI clip. `dump` and `flash` do; their bodies are in
 | `ec/re/ec-mailbox-map.py` | probe | files | no | an EC region slice or full dump | nothing | - |
 | `ec/re/ec-closure.py` | probe | files | no | an EC region slice or full dump | nothing | - |
 | `ec/re/ec-rcg.py` | probe | files | no | an EC region slice or full dump | nothing | - |
-| `ec/live/ec-kbdlight.py` | probe | board | yes | the mailbox: the gate bit, the token, the illumination level and state | the mailbox; the gate bit of the keyboard's ECE1117 (`gate`), the token's VBAT field and register bit (`token`); with the gate closed the EC resets its illumination state on every read | none |
-| `ec/live/ec-docklist.py` | probe | board | yes | the mailbox: the dock record list; sysfs USB with a hub id | the mailbox; the EC rebuilds its record list | none |
-| `thermal/bat-log.py` | probe | board | yes | EC RAM through ec_sys | the EC's battery select byte, a log (`log`); loads ec_sys with write support | none |
-| `platform/tbt-force-pwr.py` | probe | board | yes | the pad's DW0 through `/dev/mem`, sysfs | bit 0 of DW0 (`0`, `1`, `pulse`) | none |
-| `platform/tbt-osup.py` | probe | board | yes | config space of the controller's upstream port | PCIE2TBT: the command, then 0 (`osup`) | none |
-| `platform/pcie-path.py` | probe | board | yes | config space of the root port and the controller's bridges | the root port's LnkCtl2 target speed and retrain bit (`gen2`, `gen3`) | none |
-| `platform/pcie-acs.py` | probe | board | yes | config space of the root port | the ACS control dword (`sv0`, `sv1`) | none |
-| `platform/igd-backlight.py` | probe | board; `on`: no driver bound to the iGPU | yes | the iGPU's BAR 0 | SOUTH_CHICKEN1 bit 0, the two PWM registers, bit 2 of PP_CONTROL (`on`) | none |
-| `platform/hda-coef.py` | probe | board | yes | the codec through its hwdep node | the coefficient index of each node, set back | none |
-| `platform/cmos-dump.py` | probe | board | yes | `/dev/port` | the CMOS index ports 0x70 and 0x72 | none |
-| `platform/dock-state.py` | probe | any | no | sysfs, the kernel log through journalctl | nothing | 2026-11-22, `show` on a machine that is not the board |
-| `platform/dock-ec.py` | probe | any; a Dell dock attached | yes | the dock's EC through fwupdtool | a log; fwupd's queries to every device it knows; stops `fwupd.service` | none |
-| `platform/dpcd-watch.py` | probe | any | yes | the DPCD through the AUX device nodes | nothing; the reads clear the sink's error counts | none |
+| `ec/live/ec-kbdlight.py` | probe | board | yes | the mailbox: the gate bit, the token, the illumination level and state | the mailbox; the gate bit of the keyboard's ECE1117 (`gate`), the token's VBAT field and register bit (`token`); with the gate closed the EC resets its illumination state on every read | none; with the gate closed a read changes the EC's state |
+| `ec/live/ec-docklist.py` | probe | board | yes | the mailbox: the dock record list; sysfs USB with a hub id | the mailbox; the EC rebuilds its record list | none; the query goes to the dock the board's display and network are on |
+| `thermal/bat-log.py` | probe | board | yes | EC RAM through ec_sys | the EC's battery select byte, a log (`log`); loads ec_sys with write support | 2026-11-22, flash #51: `once` |
+| `platform/tbt-force-pwr.py` | probe | board | yes | the pad's DW0 through `/dev/mem`, sysfs | bit 0 of DW0 (`0`, `1`, `pulse`) | none; 2026-11-22, flash #51: `show` refused, `/dev/mem` under `CONFIG_IO_STRICT_DEVMEM` |
+| `platform/tbt-osup.py` | probe | board | yes | config space of the controller's upstream port | PCIE2TBT: the command, then 0 (`osup`) | 2026-11-22, flash #51: `show` |
+| `platform/pcie-path.py` | probe | board | yes | config space of the root port and the controller's bridges | the root port's LnkCtl2 target speed and retrain bit (`gen2`, `gen3`) | 2026-11-22, flash #51: `show` |
+| `platform/pcie-acs.py` | probe | board | yes | config space of the root port | the ACS control dword (`sv0`, `sv1`) | 2026-11-22, flash #51: `show` |
+| `platform/igd-backlight.py` | probe | board; `on`: no driver bound to the iGPU | yes | the iGPU's BAR 0 | SOUTH_CHICKEN1 bit 0, the two PWM registers, bit 2 of PP_CONTROL (`on`) | 2026-11-22, flash #51: `show`, i915 bound |
+| `platform/hda-coef.py` | probe | board | yes | the codec through its hwdep node | the coefficient index of each node, set back | 2026-11-22, flash #51: `dump 0x20` |
+| `platform/cmos-dump.py` | probe | board | yes | `/dev/port` | the CMOS index ports 0x70 and 0x72 | 2026-11-22, flash #51: `dump` |
+| `platform/dock-state.py` | probe | any | no | sysfs, the kernel log through journalctl | nothing | 2026-11-22, flash #51: `show`, `show <since>` |
+| `platform/dock-ec.py` | probe | any; a Dell dock attached | yes | the dock's EC through fwupdtool | a log; fwupd's queries to every device it knows; stops `fwupd.service` | none; it stops `fwupd.service` |
+| `platform/dpcd-watch.py` | probe | any | yes | the DPCD through the AUX device nodes | nothing; the reads clear the sink's error counts | 2026-11-22, flash #51: a 5 s watch |
 | `platform/wol-send.py` | probe | any; a host on the board's network, not the board | no | nothing | two UDP datagrams | 2026-11-22, to the loopback address |
 | `platform/dell-tokens.py` | probe | files | no | the PE32 body of a BIOS module | nothing | - |
 

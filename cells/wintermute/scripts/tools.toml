@@ -13,8 +13,9 @@
 # state     what has to hold before a run, beyond runs_on
 # harness   the file under tests/ that holds its cases
 # last_run  for board and any: the last run of the tool in this form on a machine,
-#           with the flash on the chip when the machine is the board; `none` until
-#           there is one. A run of the script it was rewritten from does not count.
+#           with the flash on the chip when the machine is the board and the modes
+#           run; `none` until there is one, with why after a semicolon. A run of the
+#           script it was rewritten from does not count.
 #
 # No tool here needs the SPI clip: `dump` and `flash` do, and their bodies are
 # in devshells.nix, outside this file.
@@ -70,7 +71,7 @@ reads = "the mailbox: tach, fan loop state, thermal mode"
 writes = "the mailbox; fan target and loop switch (`set`, `auto`), the mode byte in VBAT RAM (`mode <name>`)"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `rpm`, `loop`, `mode`"
 harness = "test-ec-live"
 
 [[tool]]
@@ -81,7 +82,7 @@ reads = "EC memory through the mailbox peek, the words of `[ec.pl]`"
 writes = "the mailbox"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `show`"
 harness = "test-ec-live"
 
 [[tool]]
@@ -92,7 +93,7 @@ reads = "the mailbox: the dock-config properties"
 writes = "the mailbox; one field of VBAT RAM (`set`)"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `get`"
 harness = "test-ec-live"
 
 [[tool]]
@@ -103,7 +104,7 @@ reads = "the package thermal zone, EC RAM through ec_sys, the fan block through 
 writes = "the EC's sensor select byte, the mailbox, a log (`log`); loads ec_sys with write support"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `once`, alone and under `load-run`"
 harness = "test-ec-live"
 
 [[tool]]
@@ -115,7 +116,7 @@ writes = "a log"
 root = true
 rootless = ["sum"]
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: under `load-run`; `sum`"
 harness = "test-thermal"
 
 [[tool]]
@@ -127,7 +128,7 @@ writes = "a log and `<log>.watts`; what `fan-log` and `uv-probe` write; the ther
 root = true
 rootless = ["sum"]
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51, on AC: `idle` to its end; `stress` and `x265` stopped by the package guard at 100 C, another load running; `sum`"
 harness = "test-thermal"
 
 [[tool]]
@@ -158,7 +159,7 @@ reads = "MSR 0x194, the microcode revision, the offsets through MSR 0x150"
 writes = "MSR 0x150: read commands; with `accept` each plane's own word written back"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `show`, `rail`"
 harness = "test-uv"
 
 [[tool]]
@@ -169,7 +170,7 @@ reads = "MSRs 0x194 and 0x198, sysfs"
 writes = "MSR 0x150: the core and cache offset"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "none; it writes the offset, not run for acceptance"
 harness = "test-uv"
 
 [[tool]]
@@ -180,7 +181,7 @@ reads = "what `uv-probe rail` reads, the kernel log through journalctl"
 writes = "a log; the core and cache offset through `uv-set`"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "none; it writes the offset, not run for acceptance"
 harness = "test-thermal"
 
 [[tool]]
@@ -255,7 +256,7 @@ reads = "the mailbox: the gate bit, the token, the illumination level and state"
 writes = "the mailbox; the gate bit of the keyboard's ECE1117 (`gate`), the token's VBAT field and register bit (`token`); with the gate closed the EC resets its illumination state on every read"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "none; with the gate closed a read changes the EC's state"
 harness = "test-ec-live"
 
 [[tool]]
@@ -266,7 +267,7 @@ reads = "the mailbox: the dock record list; sysfs USB with a hub id"
 writes = "the mailbox; the EC rebuilds its record list"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "none; the query goes to the dock the board's display and network are on"
 harness = "test-ec-live"
 
 [[tool]]
@@ -277,7 +278,7 @@ reads = "EC RAM through ec_sys"
 writes = "the EC's battery select byte, a log (`log`); loads ec_sys with write support"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `once`"
 harness = "test-ec-live"
 
 [[tool]]
@@ -288,7 +289,7 @@ reads = "the pad's DW0 through `/dev/mem`, sysfs"
 writes = "bit 0 of DW0 (`0`, `1`, `pulse`)"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "none; 2026-11-22, flash #51: `show` refused, `/dev/mem` under `CONFIG_IO_STRICT_DEVMEM`"
 harness = "test-platform"
 
 [[tool]]
@@ -299,7 +300,7 @@ reads = "config space of the controller's upstream port"
 writes = "PCIE2TBT: the command, then 0 (`osup`)"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `show`"
 harness = "test-platform"
 
 [[tool]]
@@ -310,7 +311,7 @@ reads = "config space of the root port and the controller's bridges"
 writes = "the root port's LnkCtl2 target speed and retrain bit (`gen2`, `gen3`)"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `show`"
 harness = "test-platform"
 
 [[tool]]
@@ -321,7 +322,7 @@ reads = "config space of the root port"
 writes = "the ACS control dword (`sv0`, `sv1`)"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `show`"
 harness = "test-platform"
 
 [[tool]]
@@ -333,7 +334,7 @@ writes = "SOUTH_CHICKEN1 bit 0, the two PWM registers, bit 2 of PP_CONTROL (`on`
 root = true
 runs_on = "board"
 state = "`on`: no driver bound to the iGPU"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `show`, i915 bound"
 harness = "test-platform"
 
 [[tool]]
@@ -344,7 +345,7 @@ reads = "the codec through its hwdep node"
 writes = "the coefficient index of each node, set back"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `dump 0x20`"
 harness = "test-platform"
 
 [[tool]]
@@ -355,7 +356,7 @@ reads = "`/dev/port`"
 writes = "the CMOS index ports 0x70 and 0x72"
 root = true
 runs_on = "board"
-last_run = "none"
+last_run = "2026-11-22, flash #51: `dump`"
 harness = "test-platform"
 
 [[tool]]
@@ -366,7 +367,7 @@ reads = "sysfs, the kernel log through journalctl"
 writes = "nothing"
 root = false
 runs_on = "any"
-last_run = "2026-11-22, `show` on a machine that is not the board"
+last_run = "2026-11-22, flash #51: `show`, `show <since>`"
 harness = "test-platform"
 
 [[tool]]
@@ -378,7 +379,7 @@ writes = "a log; fwupd's queries to every device it knows; stops `fwupd.service`
 root = true
 runs_on = "any"
 state = "a Dell dock attached"
-last_run = "none"
+last_run = "none; it stops `fwupd.service`"
 harness = "test-platform"
 
 [[tool]]
@@ -389,7 +390,7 @@ reads = "the DPCD through the AUX device nodes"
 writes = "nothing; the reads clear the sink's error counts"
 root = true
 runs_on = "any"
-last_run = "none"
+last_run = "2026-11-22, flash #51: a 5 s watch"
 harness = "test-platform"
 
 [[tool]]

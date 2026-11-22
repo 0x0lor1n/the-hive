@@ -746,6 +746,7 @@ def test_dock_state():
     calls = []
     log = ("[    1.0] kernel: thunderbolt 0000:06:00.0: enabling device\n[    1.1] kernel: e1000e: up\n"
            "[    1.2] kernel: pcieport 0000:00:1c.4: AER: Correctable error\n"
+           "[    1.25] kernel: usb 1-1: SerialNumber: 0A1B2C3D\n"
            "[    1.3] kernel: i915 0000:00:02.0: [drm] *ERROR* CPU pipe A FIFO underrun\n")
 
     def journalctl(rc=0):
@@ -785,6 +786,10 @@ def test_dock_state():
           r.rc is None and calls == [["journalctl", "-k", "-b", "--no-hostname", "--no-pager", "-o", "short-precise",
                                       "--since", "12:00:00"]] and sum("kernel: " in ln for ln in r.lines) == 3
           and r.lines[-1].endswith("3 log lines"), (calls, r.lines[-5:]))
+    for argv in (["show"], ["show", "12:00:00"]):
+        r = Run(m, argv)
+        check(f"dock-state {' '.join(argv)}: no serial number line of the kernel log",
+              r.rc is None and not any("SerialNumber" in ln or "0A1B2C3D" in ln for ln in r.lines), r.lines[-6:])
     m.SYS = systree("integrated")
     r = Run(m, ["show"])
     check("dock-state show, a controller inside the CPU: the tree from the root port the kernel links to it",

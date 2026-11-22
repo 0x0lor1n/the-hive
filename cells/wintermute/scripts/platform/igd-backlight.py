@@ -11,8 +11,9 @@
             bit of PP_CONTROL; every register again
 
 For a boot where the panel stays dark and no graphics driver is loaded. `on`
-has no run on a board. With a driver bound to the iGPU `on` refuses, and
-under CONFIG_IO_STRICT_DEVMEM the BAR cannot be mapped at all.
+has no run on a board, and refuses with a driver bound to the iGPU. `show`
+maps the BAR read-only through sysfs and reads with i915 bound, also under
+CONFIG_IO_STRICT_DEVMEM.
 
 Reads the board file, sysfs and the iGPU's BAR 0. `on` writes SOUTH_CHICKEN1
 bit 0, BLC_PWM_PCH_CTL1, BLC_PWM_PCH_CTL2 and bit 2 of PP_CONTROL.
