@@ -28,8 +28,8 @@ for v in /sys/bus/usb/devices/*/idVendor; do
 done
 export BOARD=${BOARD:-xeon}
 vals=$(python3 -B "$scripts/lib/board.py" test-ec-image ec.region ec.size ec.banks ec.header.0 ec.body.0 \
-  ec.body.1 ec.ac_tables ec.k1_130w ec.rows_130w ec.quiet_cpu.0) || exit 1
-read -r REGION SIZE BANKS HEADER BODY DIGEST TABLES K1 ROWS QUIET <<EOF
+  ec.body.1 ec.ac_tables ec.k1_130w ec.rows_130w ec.quiet_cpu.0 ec.load_va ec.fan_ptrs ec.pl_ptrs) || exit 1
+read -r REGION SIZE BANKS HEADER BODY DIGEST TABLES K1 ROWS QUIET LOADVA FANPTRS PLPTRS <<EOF
 $(printf '%s\n' "$vals" | tr '\n' ' ')
 EOF
 ec-digest check "$dump" "$REGION" >/dev/null 2>&1 || refuse "the EC region of $dump fails its digests"
@@ -78,6 +78,9 @@ with open(sys.argv[1], "r+b") as f:
         f.write(bytes([b ^ 0xFF]))
 ' "$@"
 }
+# poke <file> <offset> <u32>: the word little-endian at the offset, in place
+poke() { printf "$(printf '\\x%02x' $(($3 & 255)) $(($3 >> 8 & 255)) $(($3 >> 16 & 255)) $(($3 >> 24 & 255)))" |
+  dd of="$1" bs=1 seek="$2" conv=notrunc status=none; }
 # put <file> <slice>: the slice over the file's EC region
 put() { dd if="$2" of="$1" bs=1M oflag=seek_bytes seek="$REGION" conv=notrunc status=none; }
 # run <dir> <ec-pl-build arguments>: prints the exit code, the output is in <dir>/out.txt
@@ -333,6 +336,31 @@ ec-tables fan-set "$f" 0 "$QUIET" "$old" "$step" | tail -n 1 | grep -q '^ec-tabl
 check "fan-set with the bytes fan printed, one threshold up by 1: OK, read back"
 ec-tables fan-set "$f" 0 "$QUIET" "$step" "$old" >/dev/null 2>&1 && cmp -s "$f" "$T/ref.bin"
 check "fan-set back: the image as before"
+ec-tables fan "$f" 0 "$(seq -s, 0 319)" >"$T/o.txt" 2>&1 &&
+  [ "$(grep -Ec '^idx [0-9]+ row [0-9]+ [a-z]+ [a-z]+ 0x[0-9a-f]+ (crit [0-9]+ .* [0-9a-f]{48}| no curve)$' "$T/o.txt")" = 320 ]
+check "fan over the whole pointer table: 320 lines, each a curve or no curve" "$T/o.txt"
+null=$(gawk '/no curve$/ { print $2; exit }' "$T/o.txt")
+if [ -n "$null" ]; then
+  kept "fan-set on an index without a curve" 1 "idx $null: no curve" ec-tables fan-set "$f" 0 "$null" "$old" "$step"
+fi
+# Byte 3 of a pointer: the VA leaves the body, the header digest still passes.
+ptr() { echo $(($1 - LOADVA + BODY + 4 * $2 + $3)); }
+flip "$f" "$(ptr "$FANPTRS" "$QUIET" 3)"
+h=$(sha "$f")
+kept "fan, a curve pointer outside the EC body" 1 "idx $QUIET: curve pointer 0x[0-9a-f]* is outside the EC body" ec-tables fan "$f" 0 "$QUIET"
+kept "fan-set through that pointer" 1 "is outside the EC body" ec-tables fan-set "$f" 0 "$QUIET" "$old" "$step"
+last=$((LOADVA + DIGEST - BODY - 0x28)) # the last VA a 0x28-byte struct fits at
+poke "$f" "$(ptr "$FANPTRS" "$QUIET" 0)" "$last"
+ec-tables fan "$f" 0 "$QUIET" 2>&1 | grep -q "^idx $QUIET .* $(printf '0x%x' "$last") crit "
+check "fan, a curve that ends with the body: printed"
+poke "$f" "$(ptr "$FANPTRS" "$QUIET" 0)" $((last + 1))
+h=$(sha "$f")
+kept "fan, a curve that ends one byte past the body" 1 "is outside the EC body" ec-tables fan "$f" 0 "$QUIET"
+cp "$T/ref.bin" "$f"
+flip "$f" "$(ptr "$PLPTRS" "${TABLES%%,*}" 3)"
+h=$(sha "$f")
+kept "dump, a table pointer outside the EC body" 1 "table ${TABLES%%,*}: pointer 0x[0-9a-f]* is outside the EC body" ec-tables dump "$f" 0
+kept "pl-set through that pointer" 1 "is outside the EC body" plset "$TABLES" "$K1" pl1 "$OLD1" "$A" "$ROWS"
 
 echo "# ec-digest"
 cp "$T/ref.bin" "$f"

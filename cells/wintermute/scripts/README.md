@@ -101,6 +101,8 @@ An image tool checks the EC header digest (SHA-256 of the `PHCM` header,
 (`0x1080..0x27240`) is matched against the board file's known list: stock,
 the fan patches, the 45 W patch, each with the flash it went on. `ec-tables`
 edits an image whose payload is mid-change and gates on the header only;
+a table or curve pointer it follows has to lie inside the body, and a null
+curve pointer (128 of the 320 on this board) prints as `no curve`.
 `ec-digest check` names the payload it recognises.
 
 A live tool checks `/sys/class/dmi/id/product_name`
@@ -349,7 +351,8 @@ runs inside the shell only. It works on copies of the dump in a temp dir: a
 build one watt above the pair the dump's rows hold, the old pair built on
 top of that and compared with the dump's own region byte for byte, every
 refusal with no slice left behind, `pl-set` and `fix` by hand against the
-built slice, `fan-set` there and back, and the dump unchanged at the end.
+built slice, `fan-set` there and back, `fan` over all 320 curves, pointers
+bent out of the body, and the dump unchanged at the end.
 `flash` is driven into its two refusals only, which come before flashrom
 starts, and the harness does not start with an FTDI programmer attached.
 What a write to the chip does is not in it.
