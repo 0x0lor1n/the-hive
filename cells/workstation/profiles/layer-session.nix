@@ -25,7 +25,8 @@
   # The VT's palette for tuigreet's ANSI names; dpi-aware sizes the font per output.
   greeterFoot = (pkgs.formats.ini {}).generate "greeter-foot.ini" {
     main = {
-      font = "monospace:size=11";
+      # greeter has no HM fontconfig, so `monospace` would not be the session's.
+      font = "JetBrainsMono Nerd Font:size=11";
       dpi-aware = "yes";
     };
     colors-dark =
