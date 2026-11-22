@@ -14,12 +14,13 @@ usage: uv-steps [--stress] [--load <s>] [--frames <n>] [--idle <s>] [--cool <s>]
 Walks the core and cache voltage offset down from <from-mV> to <to-mV> in
 10 mV steps, one `load-run --uv <mV>` per step: its guards, samples, watts
 and offset restore apply, its logs are <log>.<mV> and <log>.<mV>.watts.
-The step is the x265v encode of --frames frames (3000), hashed. The walk
-starts with the same encode at 0 mV, the reference. A step passes when
-load-run ends OK, the hash equals the reference's and the kernel log of this
-boot gained no machine-check line. On another hash the walk encodes at 0 mV
-once more: equal to the reference, the step failed; otherwise the encode is
-not deterministic here and the walk stops without a verdict.
+The step is the x265v encode of --frames frames (3000), hashed. The first
+step's hash is the reference: <from-mV> is the offset the machine runs on.
+A step passes when load-run ends OK, the hash equals the reference and the
+kernel log of this boot gained no machine-check line. On another hash the
+walk encodes at <from-mV> once more: equal to the reference, the step
+failed; otherwise the encode is not deterministic here and the walk stops
+without a verdict.
 With --stress the step is `verify`, stress-ng --verify on every CPU for
 --load seconds (900), and there is no reference.
 The walk ends at the first step that fails. A step ended by a guard or by
@@ -27,9 +28,8 @@ Ctrl-C stops the walk without a verdict, as does an offset that does not read
 back as the words read at the start. A hang or a reset leaves <log> at the
 step that was running; the offset is then the one the firmware sets at boot.
 --idle, --cool, --load, --mode, --fan, --lock and --timer go to load-run, so
-with --fan the fan is held at <rpm> during every encode; on the EC's own
-curve the 0 mV encode at 45 W reaches the package guard before the fan
-reaches its top step.
+with --fan the fan is held at <rpm> during every encode (the EC's own curve
+reaches its top step at CPU 96 C, one degree under the package guard).
 Reads the offset through uv-probe, the kernel log through journalctl, the
 board file, and what load-run reads. Writes what load-run writes, and <log>,
 which must not exist. Root.
@@ -153,10 +153,6 @@ finish() { # the verdict
   echo "uv-steps: STOPPED: $why; log $out stays" | tee -a "$out"
   exit 1
 }
-fail() {
-  why=$*
-  finish
-}
 step() { # offset, log; sets said (load-run's last line) and srail; returns load-run's rc
   local r rc
   slog=$2
@@ -211,19 +207,10 @@ supply=battery
 cat "$out"
 step_err=$(mktemp)
 
+# The reference hash comes from the first step, at $from: the offset the machine
+# runs on. An encode at 0 mV would be the cleaner reference, but at 45 W it
+# meets the package guard on this heatsink (2026-11-22, four runs).
 ref=''
-if [ "$stress" -eq 0 ]; then
-  line "start 0 reference"
-  step 0 "$out.0"
-  rc=$?
-  [ "$aborted" -eq 0 ] || fail "interrupted at 0 mV"
-  after 0 || finish
-  [ "$newmce" -eq 0 ] || fail "the reference encode at 0 mV left $newmce new machine-check lines"
-  [ "$rc" -eq 0 ] || fail "the reference encode at 0 mV: $said"
-  ref=$(hash_of "$slog")
-  [ -n "$ref" ] || fail "no hash in $slog"
-  line "pass 0 $(summary "$slog")"
-fi
 mv=$from
 while [ "$mv" -ge "$to" ] && [ "$aborted" -eq 0 ]; do
   line "start $mv"
@@ -247,26 +234,31 @@ while [ "$mv" -ge "$to" ] && [ "$aborted" -eq 0 ]; do
       break
       ;;
     esac
-  elif [ -n "$ref" ]; then
+  elif [ "$stress" -eq 0 ]; then
     h=$(hash_of "$slog")
-    if [ "$h" != "$ref" ]; then
-      line "hash $mv ${h:0:16} is not the reference ${ref:0:16}; encoding at 0 mV again"
-      step 0 "$out.0-again"
+    if [ -z "$h" ]; then
+      why="no hash in $slog"
+      break
+    elif [ -z "$ref" ]; then
+      ref=$h
+    elif [ "$h" != "$ref" ]; then
+      line "hash $mv ${h:0:16} is not the reference ${ref:0:16}; encoding at $from mV again"
+      step "$from" "$out.$from-again"
       rc=$?
       [ "$aborted" -eq 0 ] || break
-      after 0 || break
+      after "$from" || break
       if [ "$newmce" -gt 0 ]; then
-        why="the second encode at 0 mV left $newmce new machine-check lines"
+        why="the second encode at $from mV left $newmce new machine-check lines"
         break
       elif [ "$rc" -ne 0 ]; then
-        why="the second encode at 0 mV: $said"
+        why="the second encode at $from mV: $said"
         break
       fi
       h2=$(hash_of "$slog")
       if [ "$h2" = "$ref" ]; then
-        bad="hash ${h:0:16} against the reference ${ref:0:16}, which a second encode at 0 mV gave again"
+        bad="hash ${h:0:16} against the reference ${ref:0:16}, which a second encode at $from mV gave again"
       else
-        why="the encode is not deterministic here, 0 mV gave ${ref:0:16} then ${h2:0:16}"
+        why="the encode is not deterministic here, $from mV gave ${ref:0:16} then ${h2:0:16}"
         break
       fi
     fi
