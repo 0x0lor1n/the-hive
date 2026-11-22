@@ -97,7 +97,7 @@ count() { printf '%s\n' "$1" | grep -c -- "$2"; }
 # The fakes' voltage offset at the start of a run, and uv-probe's line for it.
 RAIL="0xf4800123 0xf4800123"
 RAILSAID="core 0xf4800123 -89.8 mV cache 0xf4800123 -89.8 mV"
-uvcalls() { printf '%s\n' "$calls" | grep -E '^(uv-|stress-ng)' | tr '\n' ';'; }
+uvcalls() { printf '%s\n' "$calls" | grep -E '^(uv-|stress-ng|ffmpeg)' | tr '\n' ';'; }
 ARGV="--quiet --Summary --interval 5 --add msr0x64f,u32,package,raw,LimRsn --show Time_Of_Day_Seconds,Busy%,Bzy_MHz,PkgTmp,PkgWatt,CorWatt,GFXWatt"
 
 echo "# pl1-watch"
@@ -195,7 +195,7 @@ rc=$?
 expect "load-run, no arguments: usage" "$o" "usage: load-run [--lock <file>]"
 expect "load-run, no arguments: the whole usage" "$o" 'The last line is "load-run: OK ..." or "load-run: STOPPED: ...".'
 is "load-run, no arguments: rc 2" "$rc" 2
-for a in "stress" "burn $w/a.txt" "--load 0 stress $w/a.txt" "--idle soon stress $w/a.txt" "--fan fast stress $w/a.txt" "--uv 10 stress $w/a.txt" "--uv -9x stress $w/a.txt" "--nosuch 1 stress $w/a.txt" "stress $w/a.txt more" "sum" "sum a b c"; do
+for a in "stress" "burn $w/a.txt" "--load 0 stress $w/a.txt" "--idle soon stress $w/a.txt" "--fan fast stress $w/a.txt" "--uv 10 stress $w/a.txt" "--uv -9x stress $w/a.txt" "--nosuch 1 stress $w/a.txt" "stress $w/a.txt more" "--frames 10 stress $w/a.txt" "--frames 0 x265v $w/a.txt" "--frames 1x x265v $w/a.txt" "sum" "sum a b c"; do
   # shellcheck disable=SC2086
   o=$(asroot "$T/ps" "$T/dmi" load-run $a 2>&1)
   rc=$?
@@ -296,6 +296,52 @@ expect "x265: load argv" "$calls" "ffmpeg -hide_banner -nostdin -loglevel error 
 expect "x265: ended by its time limit" "$o" "rc 124 (a full run gives 124)"
 is "x265: last line" "$(printf '%s\n' "$o" | tail -n 1)" "load-run: OK x265 ran to its end, rc 124; logs $w/a.txt and $w/a.txt.watts"
 left x265
+
+FF="ffmpeg -hide_banner -nostdin -loglevel error -f lavfi -i testsrc2=size=3840x2160:rate=30 -frames:v"
+H=c47facc74120734afda477f2befe9c6bc355e8214443d0ed78e1e6551a369f57
+new
+# shellcheck disable=SC2086
+run 0 load-run $L $short --frames 48 x265v "$w/a.txt"
+log=$(cat "$w/a.txt")
+is "x265v: rc 0" "$rc" 0
+expect "x265v: load argv" "$calls" "$FF 48 -c:v libx265 -preset slow -f hash -hash sha256 -"
+expect "x265v: under its time limit" "$log" "== load: timeout 5 ffmpeg"
+expect "x265v: the phases name the frames" "$log" "== phases: idle 2 s, load 48 frames in at most 5 s, cool 2 s"
+expect "x265v: the hash in the log" "$log" "== hash sha256 $H"
+expect "x265v: rc 0 is the full run" "$log" "rc 0 (a full run gives 0)"
+is "x265v: last line" "$(printf '%s\n' "$o" | tail -n 1)" "load-run: OK x265v ran to its end, rc 0; logs $w/a.txt and $w/a.txt.watts"
+left x265v
+
+new
+# shellcheck disable=SC2086
+run 0 load-run $L --idle 1 --cool 1 x265v "$w/a.txt"
+log=$(cat "$w/a.txt")
+expect "x265v without --frames and --load: 3000 frames" "$calls" "$FF 3000 -c:v"
+expect "x265v without --frames and --load: 1800 s" "$log" "== load: timeout 1800 ffmpeg"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_LOAD_S=1000 load-run $L --idle 1 --load 2 --cool 1 x265v "$w/a.txt"
+is "x265v at its time limit: rc 1" "$rc" 1
+expect "x265v at its time limit: STOPPED says so" "$(printf '%s\n' "$o" | tail -n 1)" "load-run: STOPPED: the load hit its time limit of 2 s; logs"
+reject "x265v at its time limit: no hash" "$o" "== hash"
+left "x265v at its time limit"
+
+new
+# shellcheck disable=SC2086
+run 0 load-run $L $short verify "$w/a.txt"
+log=$(cat "$w/a.txt")
+is "verify: rc 0" "$rc" 0
+expect "verify: load argv" "$calls" "stress-ng --cpu 0 --verify --timeout 5 --metrics-brief"
+expect "verify: the bogo/s in the log" "$log" "== verify: 8365.44 bogo/s"
+is "verify: last line" "$(printf '%s\n' "$o" | tail -n 1)" "load-run: OK verify ran to its end, rc 0; logs $w/a.txt and $w/a.txt.watts"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_VERIFY_FAIL=1 load-run $L $short verify "$w/a.txt"
+is "verify, a check fails: rc 1" "$rc" 1
+expect "verify, a check fails: stress-ng's line in the log" "$o" "== verify: stress-ng: fail:  ["
+expect "verify, a check fails: STOPPED with the rc" "$(printf '%s\n' "$o" | tail -n 1)" "load-run: STOPPED: the load ended with rc 2, a full run gives 0; logs"
 
 new
 # shellcheck disable=SC2086
@@ -583,14 +629,17 @@ unshare -Urm sh -c "$ns" sh "$T/psbat" "$T/dmi" env "$T/bin/load-run" --idle 1 -
 expect "on battery: the head says so" "$(head -n 1 "$w/bat.txt")" ", on battery, sensors"
 
 echo "# uv-steps"
-STEP="stress-ng --cpu 0 --verify --timeout 1 --metrics-brief"
+STEP="--idle 1 --cool 1 --load 5"
+SLOW="--idle 1 --cool 1 --load 60"
+ENC="$FF 3000 -c:v libx265 -preset slow -f hash -hash sha256 -"
+H16=${H:0:16}
 new
 o=$(uv-steps 2>&1)
 rc=$?
-expect "uv-steps, no arguments: usage" "$o" "usage: uv-steps [--load <s>] <from-mV> <to-mV> <log>"
+expect "uv-steps, no arguments: usage" "$o" "usage: uv-steps [--stress] [--load <s>] [--frames <n>] [--idle <s>] [--cool <s>]"
 expect "uv-steps, no arguments: the whole usage" "$o" 'The last line is "uv-steps: OK ..." or "uv-steps: STOPPED: ...".'
 is "uv-steps, no arguments: rc 2" "$rc" 2
-for a in "-60" "-60 -100" "60 -100 $w/a.log" "-60 -1x0 $w/a.log" "-060 -100 $w/a.log" "--load 0 -60 -70 $w/a.log" "--load x -60 -70 $w/a.log" "--load 5 -60 -70" "-60 -70 $w/a.log more"; do
+for a in "-60" "-60 -100" "60 -100 $w/a.log" "-60 -1x0 $w/a.log" "-060 -100 $w/a.log" "--load 0 -60 -70 $w/a.log" "--load x -60 -70 $w/a.log" "--load 5 -60 -70" "-60 -70 $w/a.log more" "--frames 0 -60 -70 $w/a.log" "--frames 10 --stress -60 -70 $w/a.log" "--stress --frames 10 -60 -70 $w/a.log" "--idle x -60 -70 $w/a.log" "-60 -70 $w/a.log --stress"; do
   # shellcheck disable=SC2086
   o=$(asroot "$T/ps" "$T/dmi" uv-steps $a 2>&1)
   rc=$?
@@ -603,7 +652,7 @@ srefused() { # name, wanted text, calls wanted, then asroot's arguments
   o=$(asroot "$@" 2>&1)
   rc=$?
   expect "uv-steps, $name: not started" "$o" "uv-steps: not started, $want"
-  [ "$rc" = 1 ] && [ "$(tr '\n' ';' <"$w/calls")" = "$called" ] && [ ! -e "$w/a.log" ] && ok "uv-steps, $name: rc 1, no offset set, no log" || bad "uv-steps, $name: rc $rc, calls: $(cat "$w/calls")"
+  [ "$rc" = 1 ] && [ "$(tr '\n' ';' <"$w/calls")" = "$called" ] && [ ! -e "$w/a.log" ] && [ ! -e "$w/a.log.0" ] && ok "uv-steps, $name: rc 1, no offset set, no log" || bad "uv-steps, $name: rc $rc, calls: $(cat "$w/calls")"
 }
 o=$(uv-steps -60 -70 "$w/a.log" 2>&1)
 rc=$?
@@ -622,92 +671,164 @@ srefused "the offset does not read" "the offset could not be read: uv-probe: STO
 o=$(asroot "$T/ps" "$T/dmi" uv-steps -60 -70 "$w/c.log" 2>&1)
 expect "uv-steps, the log exists: not started" "$o" "uv-steps: not started, $w/c.log exists, not overwriting"
 
+onestep() { echo "uv-probe rail;uv-set raw $W;uv-set $1;$2;uv-set raw $W;uv-probe rail;"; }
 new
-run 0 uv-steps --load 1 -60 -80 "$w/a.log"
+# shellcheck disable=SC2086
+run 0 uv-steps $STEP $L -60 -80 "$w/a.log"
 log=$(cat "$w/a.log")
 is "walk -60 to -80: rc 0" "$rc" 0
 is "walk: last line" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: OK every step passed, -60 to -80 mV (3); the offset is back at $RAILSAID; log $w/a.log"
 is "walk: the log file ends the same way" "$(tail -n 1 "$w/a.log")" "$(printf '%s\n' "$o" | tail -n 1)"
-is "walk: read, the words written back once, three steps, the words again last" "$(uvcalls)" "uv-probe rail;uv-set raw $W;uv-set -60;$STEP;uv-set -70;$STEP;uv-set -80;$STEP;uv-set raw $W;"
+is "walk: the offset read, then a load-run per step, 0 mV first, each read again after" "$(uvcalls)" "uv-probe rail;$(onestep 0 "$ENC")$(onestep -60 "$ENC")$(onestep -70 "$ENC")$(onestep -80 "$ENC")"
 expect "walk: head" "$(head -n 1 "$w/a.log")" "== uv-steps 20"
 expect "walk: head carries the conditions" "$(head -n 1 "$w/a.log")" ", on AC"
-expect "walk: the walk line" "$log" "== walk: -60 to -80 mV in 10 mV steps; a step is $STEP"
+expect "walk: the walk line names the step" "$log" "== walk: -60 to -80 mV in 10 mV steps; a step is load-run --lock $T/lock/lock --timer hold.timer --idle 1 --cool 1 --load 5 --uv <mV> x265v $w/a.log.<mV>"
 expect "walk: the offset and the machine-check count at the start" "$log" "== at the start: $RAILSAID; 0 machine-check lines in the kernel log"
+expect "walk: the reference start line" "$log" " start 0 reference"
+expect "walk: the reference pass line, hash, watts and MHz" "$log" " pass 0 sha256 $H16 42.0 W 3590 MHz"
 is "walk: a start line per step" "$(count "$log" ' start -[678]0$')" 3
-is "walk: a pass line per step, with the bogo ops per second" "$(count "$log" ' pass -[678]0 8365.44 bogo/s$')" 3
-expect "walk: the restore line" "$log" "== restore: uv-set: OK core -89.8 mV, cache -89.8 mV; until the next reset"
+is "walk: a pass line per step" "$(count "$log" " pass -[678]0 sha256 $H16 42.0 W 3590 MHz\$")" 3
+reject "walk: no FAIL line" "$log" " FAIL "
+for mv in 0 -60 -70 -80; do
+  [ -e "$w/a.log.$mv" ] && [ -e "$w/a.log.$mv.watts" ] || bad "walk: no step logs for $mv mV"
+done
+expect "walk: a step's log is load-run's, with the hash" "$(cat "$w/a.log.-70")" "== hash sha256 $H"
+expect "walk: a step's log ends OK" "$(tail -n 1 "$w/a.log.-70")" "load-run: OK x265v ran to its end, rc 0; logs $w/a.log.-70 and $w/a.log.-70.watts"
+expect "walk: the step is taken at its offset" "$(cat "$w/a.log.-70")" "; core and cache at -70 mV for the whole run"
+is "walk: the timer stopped and started once per step" "$(count "$calls" '^systemctl start hold.timer$')" 4
 is "walk: the offset is left as it was read" "$(cat "$w/rail")" "$RAIL"
 left walk
 
 new
-run 0 uv-steps --load 1 -60 -75 "$w/a.log"
+# shellcheck disable=SC2086
+run 0 uv-steps $STEP --frames 48 -60 -75 "$w/a.log"
 is "walk -60 to -75: the last step is -70" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: OK every step passed, -60 to -70 mV (2); the offset is back at $RAILSAID; log $w/a.log"
+expect "walk with --frames 48: passed on" "$calls" "$FF 48 -c:v"
+reject "walk with --frames 48: not 3000" "$calls" "$FF 3000"
+reject "walk without --lock and --timer: none passed on" "$calls" "systemctl"
 
 new
 printf 'kernel: mce: [Hardware Error]: Machine check events logged\nkernel: mce: [Hardware Error]: Machine check events logged\n' >"$w/journal"
-run 0 uv-steps --load 1 -60 -60 "$w/a.log"
+# shellcheck disable=SC2086
+run 0 uv-steps $STEP -60 -60 "$w/a.log"
 is "machine-check lines from before the walk: rc 0" "$rc" 0
 expect "machine-check lines from before the walk: counted at the start" "$o" "; 2 machine-check lines in the kernel log"
 
 new
-run 0 FAKE_VERIFY_FAIL=2 uv-steps --load 1 -60 -80 "$w/a.log"
-is "a check fails in the second step: rc 1" "$rc" 1
-expect "a check fails: the FAIL line carries stress-ng's" "$o" " FAIL -70 stress-ng rc 2: stress-ng: fail:  ["
-expect "a check fails: stress-ng's line whole" "$o" "cpu: cpu loop 0..16383 sum was 134201344 and did not match the expected value of 134209536"
-expect "a check fails: STOPPED last, with the last pass" "$(printf '%s\n' "$o" | tail -n 1)" "; last pass -60 mV; log $w/a.log stays"
-expect "a check fails: STOPPED names the step" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the step at -70 mV failed, stress-ng rc 2: "
-is "a check fails: the walk ends there, the words read set again" "$(uvcalls)" "uv-probe rail;uv-set raw $W;uv-set -60;$STEP;uv-set -70;$STEP;uv-set raw $W;"
-is "a check fails: the offset is back" "$(cat "$w/rail")" "$RAIL"
+# shellcheck disable=SC2086
+run 0 FAKE_HASH_AT=3 uv-steps $STEP -60 -80 "$w/a.log"
+log=$(cat "$w/a.log")
+is "another hash in the second step: rc 1" "$rc" 1
+expect "another hash: noted, with the second encode" "$log" " hash -70 0f3c9a6c3f1a7d2e is not the reference $H16; encoding at 0 mV again"
+expect "another hash: the FAIL line" "$log" " FAIL -70 hash 0f3c9a6c3f1a7d2e against the reference $H16, which a second encode at 0 mV gave again"
+expect "another hash: STOPPED last, with the last pass" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the step at -70 mV failed, hash 0f3c9a6c3f1a7d2e against the reference $H16, which a second encode at 0 mV gave again; last pass -60 mV; log $w/a.log stays"
+is "another hash: the second encode at 0 mV, then the walk ends" "$(uvcalls)" "uv-probe rail;$(onestep 0 "$ENC")$(onestep -60 "$ENC")$(onestep -70 "$ENC")$(onestep 0 "$ENC")"
+[ -e "$w/a.log.0-again" ] && ok "another hash: the second encode has its own log" || bad "another hash: no $w/a.log.0-again"
+is "another hash: the offset is back" "$(cat "$w/rail")" "$RAIL"
+left "another hash"
 
 new
-run 0 FAKE_MCE_AT=1 uv-steps --load 1 -60 -80 "$w/a.log"
+# shellcheck disable=SC2086
+run 0 FAKE_HASH_AT="2 3" uv-steps $STEP -60 -80 "$w/a.log"
+is "the second encode at 0 mV differs too: rc 1" "$rc" 1
+expect "the second encode differs too: STOPPED without a verdict" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the encode is not deterministic here, 0 mV gave $H16 then 0f3c9a6c3f1a7d2e; log $w/a.log stays"
+reject "the second encode differs too: no FAIL line" "$o" " FAIL "
+reject "the second encode differs too: no step passed" "$o" " pass -60"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_LOAD_RC=1 uv-steps $STEP -60 -80 "$w/a.log"
+is "ffmpeg fails in the reference: rc 1" "$rc" 1
+expect "ffmpeg fails in the reference: STOPPED with load-run's line" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the reference encode at 0 mV: load-run: STOPPED: the load ended with rc 1, a full run gives 0; logs $w/a.log.0 and $w/a.log.0.watts stay; log $w/a.log stays"
+is "ffmpeg fails in the reference: no step" "$(uvcalls)" "uv-probe rail;$(onestep 0 "$ENC")"
+
+new
+for n in $(seq 12 90); do echo 98 >"$w/pkg.$n"; done
+# shellcheck disable=SC2086
+run 0 FAKE_SLOW_AT=2 uv-steps $SLOW -60 -80 "$w/a.log"
+is "a guard ends the first step: rc 1" "$rc" 1
+expect "a guard ends the first step: STOPPED, no verdict" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the step at -60 mV: load-run: STOPPED: guard: pkg 98 C on two samples at "
+reject "a guard ends the first step: no FAIL line" "$o" " FAIL "
+expect "a guard ends the first step: the step's log says so" "$(cat "$w/a.log.-60")" "== guard: pkg 98 C on two samples"
+is "a guard ends the first step: the offset is back" "$(cat "$w/rail")" "$RAIL"
+left "a guard ends the first step"
+
+new
+for n in $(seq 3 90); do echo 98 >"$w/pkg.$n"; done
+# shellcheck disable=SC2086
+run 0 FAKE_SLOW_AT=1 uv-steps $SLOW -60 -80 "$w/a.log"
+expect "a guard ends the reference: STOPPED" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the reference encode at 0 mV: load-run: STOPPED: guard: pkg 98 C on two samples at "
+left "a guard ends the reference"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_FAIL=uv-raw uv-steps $STEP -60 -80 "$w/a.log"
+is "the words read are not taken back: rc 1" "$rc" 1
+expect "the words read are not taken back: STOPPED before any change, with load-run's line" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the reference encode at 0 mV: load-run: STOPPED: uv-set raw $W, the words just read: uv-set: STOPPED: cache: write not accepted"
+is "the words read are not taken back: no encode, no second try" "$(uvcalls)" "uv-probe rail;uv-probe rail;uv-set raw $W;uv-probe rail;"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_FAIL=uv-raw2 uv-steps $STEP -60 -80 "$w/a.log"
+is "the restore is refused: rc 1" "$rc" 1
+expect "the restore is refused: STOPPED names both offsets" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: after the step at 0 mV the offset reads core 0xf4800123 -89.8 mV cache 0x00000123 +0.0 mV, not $RAILSAID read at the start; log $w/a.log stays"
+reject "the restore is refused: no step after it" "$calls" "uv-set -60"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_JOURNAL_FAIL=2 uv-steps $STEP -60 -80 "$w/a.log"
+is "the kernel log does not read after the reference: rc 1" "$rc" 1
+expect "the kernel log does not read after the reference: STOPPED" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the kernel log could not be read after the step at 0 mV; log $w/a.log stays"
+
+new
+# shellcheck disable=SC2086
+run 15 FAKE_SLOW_AT=2 uv-steps $SLOW -60 -80 "$w/a.log"
+is "Ctrl-C in a step: rc 1" "$rc" 1
+expect "Ctrl-C in a step: noted" "$o" "== interrupted at -60 mV"
+expect "Ctrl-C in a step: STOPPED last" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: interrupted at -60 mV; log $w/a.log stays"
+expect "Ctrl-C in a step: load-run ended its run" "$(tail -n 1 "$w/a.log.-60")" "load-run: STOPPED: interrupted at "
+reject "Ctrl-C in a step: no pass or FAIL line for it" "$o" " pass -60
+ FAIL -60"
+is "Ctrl-C in a step: the offset is back" "$(cat "$w/rail")" "$RAIL"
+left "Ctrl-C in a step"
+
+SNG="stress-ng --cpu 0 --verify --timeout 5 --metrics-brief"
+new
+# shellcheck disable=SC2086
+run 0 uv-steps --stress $STEP -60 -80 "$w/a.log"
+log=$(cat "$w/a.log")
+is "--stress, walk -60 to -80: rc 0" "$rc" 0
+is "--stress: no reference, a verify run per step" "$(uvcalls)" "uv-probe rail;$(onestep -60 "$SNG")$(onestep -70 "$SNG")$(onestep -80 "$SNG")"
+expect "--stress: the walk line" "$log" "a step is load-run --idle 1 --cool 1 --load 5 --uv <mV> verify $w/a.log.<mV>"
+reject "--stress: no reference line" "$log" " start 0"
+is "--stress: a pass line per step, with the bogo/s" "$(count "$log" ' pass -[678]0 8365.44 bogo/s 42.0 W 3590 MHz$')" 3
+is "--stress: last line" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: OK every step passed, -60 to -80 mV (3); the offset is back at $RAILSAID; log $w/a.log"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_LOAD_S=1 uv-steps --stress --idle 1 --cool 1 -60 -60 "$w/a.log"
+expect "--stress without --load: 900 s" "$calls" "stress-ng --cpu 0 --verify --timeout 900 --metrics-brief"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_VERIFY_FAIL=2 uv-steps --stress $STEP -60 -80 "$w/a.log"
+is "--stress, a check fails in the second step: rc 1" "$rc" 1
+expect "--stress, a check fails: the FAIL line carries stress-ng's" "$o" " FAIL -70 the load ended with rc 2, a full run gives 0: ["
+expect "--stress, a check fails: stress-ng's line whole" "$o" "cpu: cpu loop 0..16383 sum was 134201344 and did not match the expected value of 134209536"
+expect "--stress, a check fails: STOPPED last, with the last pass" "$(printf '%s\n' "$o" | tail -n 1)" "; last pass -60 mV; log $w/a.log stays"
+expect "--stress, a check fails: STOPPED names the step" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the step at -70 mV failed, the load ended with rc 2, a full run gives 0: ["
+is "--stress, a check fails: the walk ends there" "$(uvcalls)" "uv-probe rail;$(onestep -60 "$SNG")$(onestep -70 "$SNG")"
+is "--stress, a check fails: the offset is back" "$(cat "$w/rail")" "$RAIL"
+
+new
+# shellcheck disable=SC2086
+run 0 FAKE_MCE_AT=1 uv-steps --stress $STEP -60 -80 "$w/a.log"
 is "a machine check in the first step: rc 1" "$rc" 1
 expect "a machine check: the FAIL line" "$o" " FAIL -60 1 new machine-check lines"
 expect "a machine check: STOPPED last, no step passed" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the step at -60 mV failed, 1 new machine-check lines; no step passed; log"
 is "a machine check: the offset is back" "$(cat "$w/rail")" "$RAIL"
 
-new
-run 0 FAKE_LOAD_RC=3 uv-steps --load 1 -60 -80 "$w/a.log"
-expect "stress-ng ends with another rc: the step fails" "$o" " FAIL -60 stress-ng rc 3: "
-reject "stress-ng ends with another rc: no second step" "$calls" "uv-set -70"
-
-new
-run 0 FAKE_JOURNAL_FAIL=2 uv-steps --load 1 -60 -80 "$w/a.log"
-is "the kernel log does not read after a step: rc 1" "$rc" 1
-expect "the kernel log does not read after a step: the step fails" "$o" " FAIL -60 the kernel log could not be read after the step"
-is "the kernel log does not read after a step: the offset is back" "$(cat "$w/rail")" "$RAIL"
-
-new
-run 0 FAKE_FAIL=uv-raw uv-steps --load 1 -60 -80 "$w/a.log"
-is "the words read are not taken back: rc 1" "$rc" 1
-expect "the words read are not taken back: STOPPED before any change" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: uv-set raw $W, the words just read: uv-set: STOPPED: cache: write not accepted"
-is "the words read are not taken back: no step, no second try" "$(uvcalls)" "uv-probe rail;uv-set raw $W;"
-
-new
-run 0 FAKE_FAIL=uv-set uv-steps --load 1 -60 -80 "$w/a.log"
-is "the first set stops at the cache plane: rc 1" "$rc" 1
-expect "the first set stops: STOPPED with uv-set's line" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: uv-set -60: uv-set: STOPPED: cache: write not accepted; core "
-is "the first set stops: no load, the words read set again" "$(uvcalls)" "uv-probe rail;uv-set raw $W;uv-set -60;uv-set raw $W;"
-is "the first set stops: the core plane is back" "$(cat "$w/rail")" "$RAIL"
-
-new
-run 0 FAKE_FAIL=uv-raw2 uv-steps --load 1 -60 -60 "$w/a.log"
-is "the restore is refused: rc 1" "$rc" 1
-expect "the restore is refused: the step passed" "$o" " pass -60 8365.44 bogo/s"
-expect "the restore is refused: STOPPED names the offset that was read" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: the offset is not the one read at the start ($RAILSAID); log $w/a.log stays"
-
-new
-run 3 uv-steps --load 1000 -60 -80 "$w/a.log"
-is "Ctrl-C in a step: rc 1" "$rc" 1
-expect "Ctrl-C in a step: noted" "$o" "== interrupted at -60 mV"
-expect "Ctrl-C in a step: STOPPED last" "$(printf '%s\n' "$o" | tail -n 1)" "uv-steps: STOPPED: interrupted at -60 mV; log $w/a.log stays"
-reject "Ctrl-C in a step: no pass or FAIL line for it" "$o" " pass -60
- FAIL -60"
-is "Ctrl-C in a step: the words read set again last" "$(uvcalls)" "uv-probe rail;uv-set raw $W;uv-set -60;stress-ng --cpu 0 --verify --timeout 1000 --metrics-brief;uv-set raw $W;"
-is "Ctrl-C in a step: the offset is back" "$(cat "$w/rail")" "$RAIL"
-left "Ctrl-C in a step"
-
-unshare -Urm sh -c "$ns" sh "$T/psbat" "$T/dmi" env "$T/bin/uv-steps" --load 1 -60 -60 "$w/bat.log" >/dev/null 2>&1
+unshare -Urm sh -c "$ns" sh "$T/psbat" "$T/dmi" env "$T/bin/uv-steps" --stress --idle 1 --cool 1 --load 1 -60 -60 "$w/bat.log" >/dev/null 2>&1
 expect "uv-steps on battery: the head says so" "$(head -n 1 "$w/bat.log")" ", on battery"
 
 rm -rf "$T"

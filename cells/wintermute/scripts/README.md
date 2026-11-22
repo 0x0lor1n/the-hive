@@ -158,8 +158,12 @@ or on stderr ahead of the interrupt.
 
 `load-run` is idle, one load, cool-down, with a `fan-log` sample every 5 s in
 `<log>` and `pl1-watch` beside it in `<log>.watts`, run at the PL1 of the row
-the EC has loaded. The loads: `stress` (stress-ng on every CPU), `x265` (a 4K
-encode of a test pattern), `build` (ffmpeg-headless from source), `idle`.
+the EC has loaded. The loads:
+`stress` (stress-ng on every CPU), `verify` (the same with `--verify`, its
+bogo/s and a failed check in the log), `x265` (a 4K encode of a test pattern,
+ended after `--load` seconds), `x265v` (the same encode of `--frames` frames,
+3000 by default, run to its end with `--load` as the time limit; the sha256
+of the stream goes to the log), `build` (ffmpeg-headless from source), `idle`.
 
 The load is killed when a guard of `[thermal]` holds for two samples in a
 row, or when three samples in a row gave no value for a guarded sensor: a
@@ -198,12 +202,20 @@ reads the two words with `uv-probe rail` and puts them back with
 set. It writes those words back once before its first change, so a restore
 the CPU would refuse is found while nothing has changed yet.
 
-`uv-steps` walks the offset down in 10 mV steps with one
-`stress-ng --verify` load on every CPU per step. A step passes when stress-ng
-exits 0 with no failed instance and the kernel log gained no machine-check
-line; the walk ends at the first step that fails. It has no temperature
-guard. A hang or a reset ends the walk with no verdict: the log, synced
-before each load, ends at the step that was running.
+`uv-steps` walks the offset down in 10 mV steps, one `load-run --uv <mV>` per
+step, so its guards, samples, watts and offset restore apply to every step;
+each step leaves a `load-run` log pair, `<log>.<mV>` and `<log>.<mV>.watts`.
+The step is the `x265v` encode, hashed; the walk starts with the same encode
+at 0 mV as the reference. A step passes when `load-run` ends `OK`, the hash
+equals the reference's and the kernel log gained no machine-check line. On
+another hash the walk encodes at 0 mV once more: the same hash as the
+reference's makes the step a fail; a third hash means the encode is not
+deterministic on this machine, and the walk stops without a verdict. With
+`--stress` the step is `verify` instead, stress-ng `--verify` on every CPU
+for `--load` seconds, no reference. The walk ends at the first step that
+fails; a guard, Ctrl-C or an offset that does not read back stop it without
+a verdict. A hang or a reset ends the walk the same way: `<log>`, synced
+before each step, ends at the step that was running.
 
 ## Live probes
 
@@ -475,12 +487,12 @@ No tool here needs the SPI clip. `dump` and `flash` do; their bodies are in
 | `ec-dockcfg` | command | board | yes | the mailbox: the dock-config properties | the mailbox; one field of VBAT RAM (`set`) | 2026-11-22, flash #51: `get` |
 | `fan-log` | command | board | yes | the package thermal zone, EC RAM through ec_sys, the fan block through the mailbox | the EC's sensor select byte, the mailbox, a log (`log`); loads ec_sys with write support | 2026-11-22, flash #51: `once`, alone and under `load-run` |
 | `pl1-watch` | command | board | yes (`sum`: no) | MSRs through turbostat, sysfs | a log | 2026-11-22, flash #51: under `load-run`; `sum` |
-| `load-run` | command | board | yes (`sum`: no) | what `fan-log`, `pl1-watch`, `ec-pl show`, `ec-fan mode` and `uv-probe rail` read | a log and `<log>.watts`; what `fan-log` and `uv-probe` write; the thermal mode (`--mode`), fan target and loop switch (`--fan`), the core and cache offset (`--uv`); stops and starts the unit (`--timer`) | 2026-11-22, flash #51, on AC: `idle` to its end; `stress` and `x265` stopped by the package guard at 100 C, another load running; `sum` |
+| `load-run` | command | board | yes (`sum`: no) | what `fan-log`, `pl1-watch`, `ec-pl show`, `ec-fan mode` and `uv-probe rail` read | a log and `<log>.watts`; what `fan-log` and `uv-probe` write; the thermal mode (`--mode`), fan target and loop switch (`--fan`), the core and cache offset (`--uv`); stops and starts the unit (`--timer`) | 2026-11-22, flash #51, on AC: `idle` to its end; `stress` and `x265` stopped by the package guard at 100 C, another load running; `sum`. `verify` and `x265v`: harness only |
 | `fanlog-stat` | command | files | no | `fan-log` and `load-run` logs | nothing | - |
 | `pl1-stat` | command | files | no | `pl1-watch` logs | nothing | - |
 | `uv-probe` | command | board | yes | MSR 0x194, the microcode revision, the offsets through MSR 0x150 | MSR 0x150: read commands; with `accept` each plane's own word written back | 2026-11-22, flash #51: `show`, `rail` |
 | `uv-set` | command | board | yes | MSRs 0x194 and 0x198, sysfs | MSR 0x150: the core and cache offset | none; it writes the offset, not run for acceptance |
-| `uv-steps` | command | board | yes | what `uv-probe rail` reads, the kernel log through journalctl | a log; the core and cache offset through `uv-set` | none; it writes the offset, not run for acceptance |
+| `uv-steps` | command | board | yes | what `uv-probe rail` reads, the kernel log through journalctl, what `load-run` reads | a log and a `load-run` log pair per step; what `load-run --uv` writes | none; it writes the offset, not run for acceptance |
 | `selftest` | command | files; user namespaces; `all`: no programmer attached | no | the store copy of `scripts/` and of the board's coreboot directory; with `all` a full dump | a temp dir it removes | - |
 | `ec/re/ec-re.py` | probe | files | no | an EC region slice or full dump | nothing | - |
 | `ec/re/ec-base.py` | probe | files | no | an EC region slice or full dump | nothing | - |

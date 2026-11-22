@@ -2,23 +2,31 @@
 # Body of the load-run devshell command; devshells.nix sets $board and $nixpkgs ahead of it.
 
 STEP_S=5
+IDLE_S=60
+COOL_S=120
 SETTLE_S=120
 FAN_NEAR=100
 BUILD_MAX_S=1500
+ENCODE_MAX_S=1800
+FRAMES=3000
 
 usage() {
   cat <<'EOF'
 usage: load-run [--lock <file>] [--timer <unit>] [--mode <name>] [--fan <rpm>]
-                [--uv <mV>] [--idle <s>] [--load <s>] [--cool <s>]
-                stress|x265|build|idle <log>
+                [--uv <mV>] [--idle <s>] [--load <s>] [--cool <s>] [--frames <n>]
+                stress|verify|x265|x265v|build|idle <log>
        load-run sum <log> [watts-log]
 
 One logged load: idle, the load, cool-down, a sample every 5 s.
   stress   stress-ng on every CPU for --load seconds
+  verify   the same with --verify; the bogo/s and a failed check go to the log
   x265     ffmpeg 4K x265 encode of a test pattern, ended after --load seconds
+  x265v    the same encode of --frames frames (3000), its sha256 in the log;
+           --load is its time limit
   build    ffmpeg-headless rebuilt from source by nix; --load is its time limit
   idle     no load for --load seconds
-  --idle, --load, --cool   seconds; 60, 600 (build 1500) and 120 if not given
+  --idle, --load, --cool   seconds; 60, 600 (build 1500, x265v 1800) and 120
+                  if not given
   --mode <name>   EC thermal mode for the run; the mode read at the start is
                   set again after it
   --fan <rpm>     fan held at <rpm> during the load with the EC fan loop off;
@@ -133,7 +141,7 @@ if [ "${1-}" = sum ]; then
   exit "$rc"
 fi
 
-lock='' timer='' mode='' fan='' uv='' idle=60 load='' cool=120
+lock='' timer='' mode='' fan='' uv='' idle=$IDLE_S load='' cool=$COOL_S frames=''
 while [ $# -gt 2 ]; do
   case "$1" in
   --lock) lock=$2 ;;
@@ -144,6 +152,7 @@ while [ $# -gt 2 ]; do
   --idle) idle=$2 ;;
   --load) load=$2 ;;
   --cool) cool=$2 ;;
+  --frames) frames=$2 ;;
   *) break ;;
   esac
   shift 2
@@ -154,7 +163,11 @@ if [ $# -ne 2 ] || [ -z "$2" ]; then
 fi
 what=$1 out=$2 wlog=$2.watts
 case "$what" in
-stress | x265 | idle) : "${load:=600}" ;;
+stress | verify | x265 | idle) : "${load:=600}" ;;
+x265v)
+  : "${load:=$ENCODE_MAX_S}"
+  : "${frames:=$FRAMES}"
+  ;;
 build) : "${load:=$BUILD_MAX_S}" ;;
 *)
   usage >&2
@@ -162,7 +175,7 @@ build) : "${load:=$BUILD_MAX_S}" ;;
   ;;
 esac
 if ! seconds "$idle" || ! seconds "$load" || ! seconds "$cool" || [ "$load" -eq 0 ] || { [ -n "$fan" ] && ! seconds "$fan"; } ||
-  { [ -n "$uv" ] && ! offset "$uv"; }; then
+  { [ -n "$uv" ] && ! offset "$uv"; } || { [ -n "$frames" ] && { [ "$what" != x265v ] || ! seconds "$frames" || [ "$frames" -eq 0 ]; }; }; then
   usage >&2
   exit 2
 fi
@@ -202,10 +215,19 @@ stress)
   set -- stress-ng --cpu 0 --timeout "$load"
   want=0
   ;;
-x265)
-  set -- timeout "$load" ffmpeg -hide_banner -nostdin -loglevel error -f lavfi \
-    -i testsrc2=size=3840x2160:rate=30 -c:v libx265 -preset slow -f null -
-  want=124
+verify)
+  set -- stress-ng --cpu 0 --verify --timeout "$load" --metrics-brief
+  want=0
+  ;;
+x265 | x265v)
+  set -- timeout "$load" ffmpeg -hide_banner -nostdin -loglevel error -f lavfi -i testsrc2=size=3840x2160:rate=30
+  if [ "$what" = x265 ]; then
+    set -- "$@" -c:v libx265 -preset slow -f null -
+    want=124
+  else
+    set -- "$@" -frames:v "$frames" -c:v libx265 -preset slow -f hash -hash sha256 -
+    want=0
+  fi
   ;;
 build)
   # A new value per run, else the build is a cache hit. Root under sudo has no NIX_CONFIG.
@@ -221,7 +243,7 @@ esac
 
 pre=()
 [ -z "$lock" ] || pre=(--lock "$lock")
-lpid='' wpid='' wsaid='' lrc='' old_mode='' why='' left='' rail='' cw='' kw=''
+lpid='' wpid='' wsaid='' lout='' lrc='' old_mode='' why='' left='' rail='' cw='' kw=''
 aborted=0 restored=0 held=0 started=0 timer_was=1 uv_set=0
 
 mark() { echo "== $*" | tee -a "$out"; }
@@ -260,6 +282,7 @@ restore() {
     wpid=
   fi
   [ -z "$wsaid" ] || rm -f "$wsaid"
+  [ -z "$lout" ] || rm -f "$lout"
   if [ "$uv_set" -eq 1 ]; then
     if r=$(uv-set raw "$cw" "$kw" 2>&1); then
       mark "restore: $(last "$r")"
@@ -318,7 +341,7 @@ supply=battery
   echo "== load-run $what $(date -Is) bios $(cat /sys/class/dmi/id/bios_version)" \
     "boot $(cat /proc/sys/kernel/random/boot_id), on $supply, sensors ${NAMES//,//}"
   echo "== load: $*"
-  echo "== phases: idle $idle s, load $load s, cool $cool s, a sample every $STEP_S s${fan:+; fan held at $fan rpm during the load}${uv:+; core and cache at $uv mV for the whole run}"
+  echo "== phases: idle $idle s, load ${frames:+$frames frames in at most }$load s, cool $cool s, a sample every $STEP_S s${fan:+; fan held at $fan rpm during the load}${uv:+; core and cache at $uv mV for the whole run}"
   echo "== guard $GUARD on two samples in a row; hot from $HOT C"
 } >"$out"
 [ -z "${SUDO_UID-}" ] || chown "$SUDO_UID:${SUDO_GID:-0}" "$out"
@@ -412,7 +435,8 @@ if [ "$aborted" -eq 0 ] && [ -n "$fan" ]; then
   mark "$(last "$r")"
 fi
 if [ "$aborted" -eq 0 ]; then
-  setsid "$@" >/dev/null 2>&1 &
+  lout=$(mktemp)
+  setsid "$@" >"$lout" 2>&1 &
   lpid=$!
   started=1
   mark "load start $(now) s epoch $(date +%s)"
@@ -444,6 +468,21 @@ if [ "$aborted" -eq 0 ]; then
   fi
   fan_auto
   mark "load end $(now) s epoch $(date +%s) rc $lrc (a full run gives $want)"
+  case "$what" in
+  x265v)
+    h=$(sed -n 's/^SHA256=//p' "$lout")
+    if [ -n "$h" ]; then
+      mark "hash sha256 $h"
+    elif [ -z "$why" ] && [ "$lrc" = "$want" ]; then
+      why="the encode gave no hash"
+    fi
+    ;;
+  verify)
+    b=$(awk '$4 == "cpu" && $5 ~ /^[0-9]+$/ { print $9 }' "$lout")
+    [ -z "$b" ] || mark "verify: $b bogo/s"
+    ! f=$(grep -m1 ' fail: ' "$lout") || mark "verify: $f"
+    ;;
+  esac
   cool=$(($(now) + cool))
   while [ "$(now)" -lt "$cool" ] && [ "$aborted" -eq 0 ]; do
     sample
@@ -454,6 +493,10 @@ if [ "$aborted" -ne 0 ]; then
   mark "interrupted at $(now) s"
   why="interrupted at $(now) s${why:+; $why}"
 elif [ -z "$why" ] && [ "$lrc" != "$want" ]; then
-  why="the load ended with rc $lrc, a full run gives $want"
+  if [ "$1" = timeout ] && [ "$lrc" = 124 ]; then
+    why="the load hit its time limit of $load s"
+  else
+    why="the load ended with rc $lrc, a full run gives $want"
+  fi
 fi
 finish

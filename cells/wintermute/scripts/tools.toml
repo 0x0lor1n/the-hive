@@ -128,7 +128,7 @@ writes = "a log and `<log>.watts`; what `fan-log` and `uv-probe` write; the ther
 root = true
 rootless = ["sum"]
 runs_on = "board"
-last_run = "2026-11-22, flash #51, on AC: `idle` to its end; `stress` and `x265` stopped by the package guard at 100 C, another load running; `sum`"
+last_run = "2026-11-22, flash #51, on AC: `idle` to its end; `stress` and `x265` stopped by the package guard at 100 C, another load running; `sum`. `verify` and `x265v`: harness only"
 harness = "test-thermal"
 
 [[tool]]
@@ -177,8 +177,8 @@ harness = "test-uv"
 name = "uv-steps"
 class = "command"
 path = "thermal/uv-steps.sh"
-reads = "what `uv-probe rail` reads, the kernel log through journalctl"
-writes = "a log; the core and cache offset through `uv-set`"
+reads = "what `uv-probe rail` reads, the kernel log through journalctl, what `load-run` reads"
+writes = "a log and a `load-run` log pair per step; what `load-run --uv` writes"
 root = true
 runs_on = "board"
 last_run = "none; it writes the offset, not run for acceptance"

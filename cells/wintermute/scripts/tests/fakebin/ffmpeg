@@ -1,3 +1,21 @@
 #!/bin/sh
+# Fake ffmpeg for test-thermal.sh: `-f null` runs until killed; `-f hash` sleeps FAKE_LOAD_S (3), or 1000 s for the
+# encodes FAKE_SLOW_AT names, and prints the SHA256 line of ffmpeg 9.0.2, another value for the encodes FAKE_HASH_AT
+# names; exits FAKE_LOAD_RC.
 echo "ffmpeg $*" >> "$FAKE_DIR/calls"
-exec sleep 1000
+case " $* " in
+  *" -f hash "*) ;;
+  *) exec sleep 1000 ;;
+esac
+n=$(($(cat "$FAKE_DIR/encodes" 2>/dev/null || echo 0) + 1))
+echo "$n" > "$FAKE_DIR/encodes"
+case " ${FAKE_SLOW_AT-} " in
+  *" $n "*) sleep 1000 ;;
+  *) sleep "${FAKE_LOAD_S:-3}" ;;
+esac
+rc=${FAKE_LOAD_RC:-0}
+[ "$rc" = 0 ] || exit "$rc"
+case " ${FAKE_HASH_AT-} " in
+  *" $n "*) echo "SHA256=0f3c9a6c3f1a7d2e8b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2" ;;
+  *) echo "SHA256=c47facc74120734afda477f2befe9c6bc355e8214443d0ed78e1e6551a369f57" ;;
+esac

@@ -179,7 +179,7 @@
     thermalRun "load-run"
     (with pkgs; [util-linux procps systemd stress-ng ffmpeg-headless nix ec-fan ec-pl fan-log pl1-watch uv-probe uv-set])
     "nixpkgs=${pkgs.path}\n";
-  uv-steps = thermalRun "uv-steps" (with pkgs; [util-linux procps systemd stress-ng uv-probe uv-set]) "";
+  uv-steps = thermalRun "uv-steps" (with pkgs; [systemd load-run uv-probe]) "";
 
   ec-pl-build = pkgs.writeShellApplication {
     name = "ec-pl-build";
