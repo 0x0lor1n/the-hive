@@ -22,11 +22,17 @@ body.
                  the limit, one logged load with guards, the two log
                  readers; the CPU's voltage offset read, set and walked
                  down; a probe for the battery's temperature in EC RAM
+    platform/    probes of the board outside the EC: the Thunderbolt
+                 controller's power pad, root port and mailbox, the panel
+                 backlight, the audio codec's coefficients, CMOS, a dock
+                 seen from the host, DisplayPort link status, Wake-on-LAN,
+                 the BIOS token table
     lib/         shared: the board file reader and the two gates
                  (`board.py`), the EC mailbox session (`ecmailbox.py`), the
                  fan block calls (`ecfan.py`), EC RAM through ec_sys
                  (`ecram.py`), the CPU's overclocking mailbox
-                 (`ocmailbox.py`)
+                 (`ocmailbox.py`), PCI config space and register windows
+                 through sysfs (`pcibus.py`)
     boards/      one data file per board, `boards/$BOARD.toml`
     tests/       harnesses, the fake EC, and `fakebin/`: stand-ins for
                  turbostat, the EC and undervolt commands, the loads,
@@ -35,9 +41,8 @@ body.
 A board is selected by `BOARD` the way `recon/$BOARD/` already is (default
 `xeon`). A `BOARD` with no data file is a refusal. Only `xeon` has one.
 
-The probes of the platform outside the EC (GPIO, backlight, audio, PCIe, the
-dock) and the charge hold still live outside the checkout; they move here
-under the same contract.
+The charge hold still lives outside the checkout; it moves here under the
+same contract.
 
 ## Two classes
 
@@ -48,8 +53,8 @@ command
 
 probe
 : A file run by path (`python3 scripts/<dir>/x.py`). Same contract, no
-  stability promise, and a harness only where it talks to the EC; a probe
-  that writes to the board says so in its first line.
+  stability promise, and a harness except under `ec/re/`; a probe that
+  writes to the board says so in its first line.
 
 ## Contract
 
@@ -96,6 +101,11 @@ A live tool checks `/sys/class/dmi/id/product_name`
 and then the EC canary: a mailbox peek of one address whose value the board
 file holds. A wrong canary means the peek command is not the one this EC
 answers, and nothing more is sent.
+
+A platform probe that takes a value from the board file checks the DMI
+product and then the PCI id or codec id of the device it is about to read.
+`tbt-force-pwr` also compares the pad's DW0 with the board file's before it
+writes.
 
 The gates and the file reader live in `lib/board.py`; a tool body holds no
 address, port or digest. A shell command gets its values the same way:
@@ -209,6 +219,54 @@ refused illumination command puts the EC's illumination state in RAM back to
 its defaults. A BC-Link that does not answer reads as gate 1 and token 0,
 the same as a closed gate.
 
+## Platform probes
+
+Run by path. They use the standard library only, so any `python3` from 3.11
+on will do; under `sudo` that is the one sudo's own `PATH` finds unless it
+is named:
+
+    sudo --preserve-env=BOARD "$(command -v python3)" scripts/platform/pcie-path.py show
+    sudo --preserve-env=BOARD "$(command -v python3)" scripts/platform/tbt-osup.py show
+    python3 scripts/platform/dock-state.py show
+
+Seven take their device from `[platform]` of the board file and refuse
+another machine: `tbt-force-pwr`, `tbt-osup`, `pcie-path`, `pcie-acs`,
+`igd-backlight`, `hda-coef`, `cmos-dump`. The Thunderbolt controller's
+bridges are found below the root port at run time and checked by id; their
+bus numbers are not in the board file.
+
+Five have no machine gate and take nothing from the board file, so they run
+on a machine a dock or a display is compared against: `dock-state`,
+`dock-ec`, `dpcd-watch`, `wol-send`, `dell-tokens`.
+
+None has run on a board in this form. Each is a rewrite of a script that
+ran on one board, except `igd-backlight on`, whose original has no recorded
+run, and `wol-send`, whose one recorded run is a loopback.
+
+What a run changes that its name does not say:
+
+- `hda-coef dump` writes the coefficient index of every node it reads and
+  sets it back.
+- `cmos-dump` writes the two CMOS index ports and cannot take the kernel's
+  RTC lock.
+- `dpcd-watch` reads the symbol error counts, and reading clears them in
+  most sinks.
+- `dock-ec` runs `fwupdtool` over every device fwupd knows, and as root
+  fwupdtool stops `fwupd.service` and leaves it stopped. Its `<file>` holds
+  the serial numbers of the machine's devices; do not publish it.
+- `tbt-force-pwr 0` leaves the pad low until it is driven high again or the
+  board resets. On the one recorded run the root port's link stayed up with
+  the pad low; what it does to a controller that answers is not recorded.
+- `pcie-path gen2 | gen3` and `pcie-acs sv0 | sv1` last until the next reset.
+
+`tbt-force-pwr` and `igd-backlight` map registers from `/dev/mem` and a BAR.
+A kernel with `CONFIG_IO_STRICT_DEVMEM` refuses a range a driver has
+claimed; `iomem=relaxed` on the kernel command line lifts that.
+
+`dell-tokens` wants the PE32 body of one module, not the BIOS region: the
+modules are compressed inside it. `uefiextract <region> all` writes the
+bodies; the docstring names the two modules that hold the table.
+
 ## Reading the EC's code
 
 The probes of `ec/re/` take an EC region slice or a full dump as their first
@@ -255,6 +313,10 @@ show (which device a register drives) is not in it.
                pids: PID = [VBAT index, mask, PD config bit]
     [ec.kbd]   the illumination command and its two reads, the mode word
                per level, the gate bit's command, the token
+    [platform] codec: the hwdep node and the codec's vendor id; igd and
+               tbt_root_port: address and PCI id; tbt_bridge: the PCI id
+               of the controller's bridges; backlight_pwm_hz;
+               tbt_force_pwr: the pad's register and its DW0 without TX
 
 ## Harnesses
 
@@ -287,6 +349,17 @@ changes during the watch; `bat-log` on a fake EC RAM that shows the battery
 block only once the pack is selected. The fake shows the order of port
 accesses and what is left behind; it shows nothing about timing or about
 what the real EC answers.
+
+`python3 scripts/tests/test-platform.py` runs the twelve platform probes
+through their own `main()`. PCI config space, the iGPU's BAR and `/dev/mem`
+are files in a fake sysfs tree, so the probes' own reads, writes and maps
+run on them; the codec, the CMOS ports, `fwupdtool`, `journalctl` and the
+socket are stand-ins. It covers every refusal, a register that keeps its
+value after a write, a controller that answers OS_UP late, not at all, or
+drops off the bus, Ctrl-C in the two probes that leave a register changed
+for a while, and that `dock-ec` prints no serial and no service tag. It
+shows the order of writes and what is left behind. Whether a real register
+takes a write, the timing, and what the kernel permits are not in it.
 
 `python3 scripts/tests/test-uv.py` runs `uv-probe` and `uv-set` through
 their own `main()` on a fake of MSRs 0x150, 0x194 and 0x198: every refusal,
@@ -340,3 +413,15 @@ version's source, no real failure was seen.
 | `ec/live/ec-kbdlight.py` | probe | the mailbox: the gate bit, the token, the illumination level and state | the mailbox; the gate bit of the keyboard's ECE1117 (`gate`), the token's VBAT field and register bit (`token`); with the gate closed the EC resets its illumination state on every read | yes |
 | `ec/live/ec-docklist.py` | probe | the mailbox: the dock record list; sysfs USB with a hub id | the mailbox; the EC rebuilds its record list | yes |
 | `thermal/bat-log.py` | probe | EC RAM through ec_sys | the EC's battery select byte, a log (`log`); loads ec_sys with write support | yes |
+| `platform/tbt-force-pwr.py` | probe | the pad's DW0 through `/dev/mem`, sysfs | bit 0 of DW0 (`0`, `1`, `pulse`) | yes |
+| `platform/tbt-osup.py` | probe | config space of the controller's upstream port | PCIE2TBT: the command, then 0 (`osup`) | yes |
+| `platform/pcie-path.py` | probe | config space of the root port and the controller's bridges | the root port's LnkCtl2 target speed and retrain bit (`gen2`, `gen3`) | yes |
+| `platform/pcie-acs.py` | probe | config space of the root port | the ACS control dword (`sv0`, `sv1`) | yes |
+| `platform/igd-backlight.py` | probe | the iGPU's BAR 0 | SOUTH_CHICKEN1 bit 0, the two PWM registers, bit 2 of PP_CONTROL (`on`) | yes |
+| `platform/hda-coef.py` | probe | the codec through its hwdep node | the coefficient index of each node, set back | yes |
+| `platform/cmos-dump.py` | probe | `/dev/port` | the CMOS index ports 0x70 and 0x72 | yes |
+| `platform/dock-state.py` | probe | sysfs, the kernel log through journalctl | nothing | no |
+| `platform/dock-ec.py` | probe | the dock's EC through fwupdtool | a log; fwupd's queries to every device it knows; stops `fwupd.service` | yes |
+| `platform/dpcd-watch.py` | probe | the DPCD through the AUX device nodes | nothing; the reads clear the sink's error counts | yes |
+| `platform/wol-send.py` | probe | nothing | two UDP datagrams | no |
+| `platform/dell-tokens.py` | probe | the PE32 body of a BIOS module | nothing | no |

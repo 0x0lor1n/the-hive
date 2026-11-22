@@ -429,6 +429,7 @@ in {
       echo "  uv-probe | uv-set | uv-steps      root: the CPU's voltage offset read, set, walked down under a verified load"
       echo "  python3 scripts/ec/re/<probe>     the EC's code: disassembly, command table, what a handler reaches (scripts/README.md)"
       echo "  python3 scripts/ec/live/<probe>   root, by path: keyboard illumination, the dock record list; scripts/thermal/bat-log.py"
+      echo "  python3 scripts/platform/<probe>  by path, most as root: Thunderbolt power pad, root port and mailbox, backlight, codec, CMOS, dock, DPCD"
       echo "  as root: sudo --preserve-env=BOARD,WINTERMUTE_ROOT <command>"
       echo "  coreboot src: \$COREBOOT_SRC (read-only; cp -r to work on it)"
       echo "  deguard src:  \$DEGUARD_SRC (read-only; generatedelta.py / finalimage.py for phase D)"

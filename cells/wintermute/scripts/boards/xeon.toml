@@ -129,3 +129,13 @@ state = 1              # mode word at 0x13..0x14, triggers 0x15, timeouts 0x16 a
 mode_words = [0x0001, 0x0040, 0x0100]   # the mode word of level 0, 1, 2
 gate = { cmd = 0xB3, sub = 5, read = 2 }   # bit 1 of ECE1117 register 0x001: 0 or 1 at 0x13 writes it, `read` answers it at 0x11
 token = { cmd = 0x1C, pid = 0x676 }        # a get answers the inverse of ECE1117 register 0x006 bit 4
+
+# The platform outside the EC, for scripts/platform/. An `id` is what sysfs has to read there before a probe starts.
+[platform]
+codec = { card = 0, device = 0, vendor_id = 0x10EC0256 }   # the Realtek codec's hwdep node
+igd = { bdf = "00:02.0", id = "8086:591d" }
+backlight_pwm_hz = 200   # as panel_cfg of the devicetree
+tbt_root_port = { bdf = "00:1c.4", id = "8086:a114" }      # the Alpine Ridge bridges are found below it
+tbt_bridge = "8086:15da"
+# GPP_D4: the pad's DW0 in PCR port 0xAE, and DW0 with TX clear as gpio.h sets it
+tbt_force_pwr = { pcr = 0xFDAE0000, dw0 = 0x4E0, value = 0x84000200 }
