@@ -1,0 +1,1 @@
+#define ACPI_BASE_ADDRESS 0x1800

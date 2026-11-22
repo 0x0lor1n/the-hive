@@ -40,7 +40,13 @@ def main():
     except ValueError:
         board.usage(__doc__)
     b = board.load(TOOL)
-    d = bytearray(open(path, "rb").read())
+    try:
+        with open(path, "rb") as f:
+            d = bytearray(f.read())
+    except OSError as e:
+        sys.exit(f"{TOOL}: not started, {path}: {e.strerror}")
+    if cmd == "fix" and not os.access(path, os.W_OK):
+        sys.exit(f"{TOOL}: not started, {path} is not writable")
     ec = board.header_ok(TOOL, b, d, o, path)
     h1, h2 = digests(d, o, ec)
     ok1 = d[o + ec["header"][1]:o + ec["header"][1] + 32] == h1

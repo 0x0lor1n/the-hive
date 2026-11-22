@@ -52,9 +52,15 @@ SENSORS = ("cpu", "skin", "mem", "ngff", "gpu")
 
 
 class Image:
-    def __init__(self, path, o):
+    def __init__(self, path, o, write):
         self.path, self.o = path, o
-        self.d = bytearray(open(path, "rb").read())
+        try:
+            with open(path, "rb") as f:
+                self.d = bytearray(f.read())
+        except OSError as e:
+            sys.exit(f"{TOOL}: not started, {path}: {e.strerror}")
+        if write and not os.access(path, os.W_OK):
+            sys.exit(f"{TOOL}: not started, {path} is not writable")
         self.ec = board.header_ok(TOOL, board.load(TOOL), self.d, o, path)
         self.base = self.ec["load_va"] - self.ec["body"][0]  # VA - file offset
 
@@ -122,7 +128,7 @@ def parse(a):
 
 def main():
     cmd, path, o, args = parse(sys.argv[1:])
-    img = Image(path, o)
+    img = Image(path, o, cmd in ("patch", "pl-set", "fan-set"))
     if cmd == "dump":
         for i, va, rows in img.tables():
             pl1 = sorted({r[2] for _, r in rows})

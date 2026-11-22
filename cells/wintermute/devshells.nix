@@ -240,6 +240,18 @@
       '';
   };
 
+  # The harnesses run the store copy of scripts/, as the commands do; test-ec-image runs the commands themselves.
+  selftest = pkgs.writeShellApplication {
+    name = "selftest";
+    runtimeInputs = with pkgs; [coreutils diffutils findutils gawk gnugrep gnused util-linux procps python3 gcc ec-tables ec-digest ec-pl-build flash];
+    text =
+      ''
+        scripts=${./scripts}
+        mainboards=${./coreboot}/src/mainboard
+      ''
+      + builtins.readFile ./scripts/selftest.sh;
+  };
+
   # Before/after numbers. Same kernel + same charger + lid open + on AC, or
   # the comparison is noise. Run: stock (Phase 0.6 / A.7), coreboot (4.8 / 5.7),
   # coreboot+undervolt (5.8). ~13 min. Output is one text file per run.
@@ -403,6 +415,7 @@ in {
       uv-probe
       uv-set
       uv-steps
+      selftest
       bench
       dev
       alejandra
@@ -427,6 +440,7 @@ in {
       echo "  fan-log | pl1-watch | load-run    root: temperatures and fan per 5 s, package W against the limit, one logged load with guards"
       echo "  fanlog-stat | pl1-stat            per-minute figures of those logs"
       echo "  uv-probe | uv-set | uv-steps      root: the CPU's voltage offset read, set, walked down under a verified load"
+      echo "  selftest fakes | all <dump>       the harnesses under scripts/tests/: on fakes (about five minutes), plus the EC image tools on a dump"
       echo "  python3 scripts/ec/re/<probe>     the EC's code: disassembly, command table, what a handler reaches (scripts/README.md)"
       echo "  python3 scripts/ec/live/<probe>   root, by path: keyboard illumination, the dock record list; scripts/thermal/bat-log.py"
       echo "  python3 scripts/platform/<probe>  by path, most as root: Thunderbolt power pad, root port and mailbox, backlight, codec, CMOS, dock, DPCD"

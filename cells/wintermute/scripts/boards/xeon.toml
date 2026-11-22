@@ -2,6 +2,7 @@
 # header digest is below; another build has other tables.
 name = "xeon"
 dmi_product = "Precision 3520"
+mainboard = "dell/precision_3520"   # under coreboot/src/mainboard/
 
 [cpu]
 allcore_mhz = 3600     # all-core turbo ceiling

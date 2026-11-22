@@ -34,9 +34,12 @@ body.
                  (`ocmailbox.py`), PCI config space and register windows
                  through sysfs (`pcibus.py`)
     boards/      one data file per board, `boards/$BOARD.toml`
-    tests/       harnesses, the fake EC, and `fakebin/`: stand-ins for
+    tests/       harnesses, the fake EC, `fakebin/`: stand-ins for
                  turbostat, the EC and undervolt commands, the loads,
-                 journalctl and systemctl
+                 journalctl and systemctl, and `portmodel/`: port models
+                 and stub headers the board's coreboot EC code compiles
+                 against
+    selftest.sh  body of the `selftest` command: runs the harnesses
 
 A board is selected by `BOARD` the way `recon/$BOARD/` already is (default
 `xeon`). A `BOARD` with no data file is a refusal. Only `xeon` has one.
@@ -291,7 +294,8 @@ show (which device a register drives) is not in it.
 
 `boards/<name>.toml`, everything the tools know about one board:
 
-    name, dmi_product
+    name, dmi_product; mainboard, the board's directory under
+    coreboot/src/mainboard/
     [cpu]  allcore_mhz, the frequency a power-limited load falls below;
            undervolt_floor_mv, the lowest offset a tool sets
     [thermal]  hot; guard and hold_guard: `pkg` or a sensor name = degrees
@@ -320,15 +324,37 @@ show (which device a register drives) is not in it.
 
 ## Harnesses
 
-A command's harness runs it against copies of real dumps and slices in a
-temp dir, drives every refusal, and checks that a refusal left no file
-behind and that the archive it reads is unchanged. The `ec-pl-build` harness
-(42 cases, covers the two tools under it) is still in the owner's state dir;
-it lands under `tests/` with the next command.
+`selftest fakes` runs every harness below that needs no image and prints
+each one's last line, then `selftest: OK` or `selftest: STOPPED:` with the
+names of the failed ones; `selftest all <dump>` adds the two that need an
+image, on a full dump of this board. Both run the store copy of the tree, as
+the commands do, so an edit is seen after the shell is entered again.
+
+`bash scripts/tests/test-ec-image.sh <dump>` runs `ec-pl-build`,
+`ec-tables`, `ec-digest` and `flash --ec` as the devshell builds them, so it
+runs inside the shell only. It works on copies of the dump in a temp dir: a
+build one watt above the pair the dump's rows hold, the old pair built on
+top of that and compared with the dump's own region byte for byte, every
+refusal with no slice left behind, `pl-set` and `fix` by hand against the
+built slice, `fan-set` there and back, and the dump unchanged at the end.
+`flash` is driven into its two refusals only, which come before flashrom
+starts, and the harness does not start with an FTDI programmer attached.
+What a write to the chip does is not in it.
 
 `python3 scripts/tests/test-ec-kvlog.py <slice>` runs `ec-kvlog` on a real
 slice, the same image as a full dump, banks built record by record, and each
 refusal.
+
+`python3 scripts/tests/test-coreboot-ec.py [board dir]` compiles the board's
+`ec.c`, `smihandler.c` and `ec_enable_dock_usb()` cut out of `ramstage.c`
+for the host, against `tests/portmodel/`: one model of the ports per entry
+point. It checks the order of port accesses in the eSPI SMI handler, the
+results of the charge-hold SMI service and what it sets, and the four
+outcomes of the dock USB set, each with an EC that answers, one that returns
+an error and one that never goes idle. It needs `cc`. The stub headers hold
+the port numbers and bits (`APM_CNT`, the ACPI base, `GPE_CNTL`) as the
+pinned coreboot has them; a change there is not seen. SMM entry, the real
+EC's answers and the reset are not in it.
 
 `tests/fakeec.py` models the mailbox for the live side: an index / data port
 pair that records every access, with a handler per command and switches for
@@ -404,6 +430,7 @@ version's source, no real failure was seen.
 | `uv-probe` | command | MSR 0x194, the microcode revision, the offsets through MSR 0x150 | MSR 0x150: read commands; with `accept` each plane's own word written back | yes |
 | `uv-set` | command | MSRs 0x194 and 0x198, sysfs | MSR 0x150: the core and cache offset | yes |
 | `uv-steps` | command | what `uv-probe rail` reads, the kernel log through journalctl | a log; the core and cache offset through `uv-set` | yes |
+| `selftest` | command | the store copy of `scripts/` and of the board's coreboot directory; with `all` a full dump | a temp dir it removes | no |
 | `ec/re/ec-re.py` | probe | an EC region slice or full dump | nothing | no |
 | `ec/re/ec-base.py` | probe | an EC region slice or full dump | nothing | no |
 | `ec/re/ec-cmd-table.py` | probe | an EC region slice or full dump | nothing | no |

@@ -223,6 +223,13 @@ def test_dockcfg(tmp):
           [(c, w[:7]) for c, w in r.cmds()] == [(cmd, window(1, 0x612, 1))] + [(cmd, window(0, p, 0)) for p in PIDS]
           and props == {**{p: 0 for p in PIDS}, 0x612: 1}, props)
 
+    props = {p: 0 for p in PIDS}
+    r = Run(tmp, dc, ["set", "0x412", "7"], fake(props=props))
+    check("ec-dockcfg set, a three-bit field at its top value: sent as 7, OK last, the other fields as they were",
+          r.rc is None and r.cmds()[0][1][:7] == window(1, 0x412, 7) and r.clean()
+          and r.lines[-1] == "ec-dockcfg: OK pid 0x0412 reads 0x07"
+          and props == {**{p: 0 for p in PIDS}, 0x412: 7}, (r.rc, r.lines, props))
+
     for argv, why in ((["set", "0x999", "1"], "is not one of"), (["set", "612", "2"], "is a field of mask 0x40: 0..1"),
                       (["set", "0x412", "8"], "0..7"), (["set", "0x612", "-1"], "0..1")):
         r = Run(tmp, dc, argv, fake())
