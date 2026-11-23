@@ -5,15 +5,18 @@ SIZE=327680    # 0x50000
 
 usage() {
   cat <<'EOF'
-usage: ec-pl-build <n> <last-slice> <pl1-W> <pl2-W> <archive-dir> [dump]
+usage: ec-pl-build [--rows <group>] <n> <last-slice> <pl1-W> <pl2-W> <archive-dir> [dump]
 
-Builds the EC region with PL1 / PL2 set in the rows a 130 W adapter selects,
+Builds the EC region with PL1 / PL2 set in one group of rows of the AC tables,
 from this clip session's dump (the one recon/<board>/pre<n>-*.bin, or [dump]),
 plus the slice that undoes it.
+  --rows <group>  a group under [ec.pl_rows] of the board file, named by the
+                  adapter wattage that selects it; default 130w
   <last-slice>   the EC region last written to the chip; the dumped region
                  has to equal it below 0x45000
   <archive-dir>  gets a copy of the dump and of both slices
-Writes ec-pre<n>.bin (the region as dumped) and ec-<n>-pl<W>.bin with .sha256
+Writes ec-pre<n>.bin (the region as dumped) and ec-<n>-pl<W>.bin, or
+ec-<n>-<group>-pl<W>.bin for a group other than 130w, with .sha256
 into recon/<board> and rehearses both chip writes on flashrom's dummy
 programmer. No root, no programmer, nothing written to the
 chip. A refusal leaves no slice behind.
@@ -38,6 +41,14 @@ sha() { sha256sum "$1" | cut -d' ' -f1; }
 slice() { head -c $((REGION + SIZE)) "$1" | tail -c "$SIZE" >"$2"; }
 ndiff() { { cmp -l "$@" || true; } | wc -l; }
 
+group=130w
+if [ "${1-}" = --rows ]; then
+  group=${2-}
+  shift 2 2>/dev/null || {
+    usage >&2
+    exit 2
+  }
+fi
 if [ $# -lt 5 ] || [ $# -gt 6 ]; then
   usage >&2
   exit 2
@@ -50,11 +61,17 @@ for a in "$1" "$3" "$4"; do
     ;;
   esac
 done
+case "$group" in
+"" | *[!0-9a-z]*)
+  usage >&2
+  exit 2
+  ;;
+esac
 n=$1 ref=$2 pl1=$3 pl2=$4 fw=$5
 # From the board file: the banks the EC rewrites, the payload digest offset, the
-# tables a 130 W adapter selects on AC and the header digest of this EC build.
-vals=$(python3 "$board" ec-pl-build ec.banks ec.body.1 ec.ac_tables ec.k1_130w ec.rows_130w ec.header_sha256) || exit 1
-read -r BANKS DIGEST TABLES K1 ROWS HEADER <<EOF
+# AC tables, the row group's key and count, and the header digest of this EC build.
+vals=$(python3 "$board" ec-pl-build ec.banks ec.body.1 ec.ac_tables "ec.pl_rows.$group.key" "ec.pl_rows.$group.rows" ec.header_sha256) || exit 1
+read -r BANKS DIGEST TABLES KEY ROWS HEADER <<EOF
 $(printf '%s\n' "$vals" | tr '\n' ' ')
 EOF
 [ "$pl1" -le "$pl2" ] || refuse "PL1 $pl1 W above PL2 $pl2 W"
@@ -68,6 +85,7 @@ else
 fi
 what=pl$pl1
 [ "$pl1" -eq "$pl2" ] || what=pl$pl1-$pl2
+[ "$group" = 130w ] || what=$group-$what
 pre=$recon/ec-pre$n.bin
 new=$recon/ec-$n-$what.bin
 layout=$recon/layout.txt
@@ -116,11 +134,11 @@ drift=$(ndiff -n "$BANKS" "$work/pre.bin" "$ref")
 echo "== below 0x45000: identical to ${ref##*/}"
 echo "== banks from 0x45000: $(ndiff -i "$BANKS" "$work/pre.bin" "$ref") bytes differ from it (expected, the EC writes there)"
 
-cur=$(ec-tables pl-get "$work/pre.bin" 0 "$TABLES" "$K1") || die "cannot read the rows of tables $TABLES"
+cur=$(ec-tables pl-get "$work/pre.bin" 0 "$TABLES" "$KEY") || die "cannot read the rows of tables $TABLES"
 read -r old1 old2 rows <<EOF
 $cur
 EOF
-[ "$rows" -eq "$ROWS" ] || die "$rows rows with k1 $K1 in tables $TABLES, expected $ROWS"
+[ "$rows" -eq "$ROWS" ] || die "$rows rows with key $KEY in tables $TABLES, expected $ROWS"
 fields=0
 [ "$pl1" -eq "$old1" ] || fields=$((fields + 1))
 [ "$pl2" -eq "$old2" ] || fields=$((fields + 1))
@@ -128,9 +146,9 @@ fields=0
 
 cp "$work/pre.bin" "$work/new.bin"
 set_pl() {
-  [ "$2" -eq "$3" ] || ec-tables pl-set "$work/new.bin" 0 "$TABLES" "$K1" "$1" "$2" "$3" "$ROWS" || die "pl-set $1 refused"
+  [ "$2" -eq "$3" ] || ec-tables pl-set "$work/new.bin" 0 "$TABLES" "$KEY" "$1" "$2" "$3" "$ROWS" || die "pl-set $1 refused"
 }
-echo "== patch: PL1 $old1 -> $pl1 W, PL2 $old2 -> $pl2 W"
+echo "== patch: rows $group (key $KEY, $ROWS rows): PL1 $old1 -> $pl1 W, PL2 $old2 -> $pl2 W"
 # pl-set refuses a row left with PL1 above PL2, so the field that keeps the order goes first.
 if [ "$pl2" -ge "$old1" ]; then
   set_pl pl2 "$old2" "$pl2"
@@ -191,4 +209,4 @@ echo "== write (clip on, external 3.3 V on):"
 echo "sudo --preserve-env=BOARD,WINTERMUTE_ROOT \"\$(command -v flash)\" --ec $new"
 echo "== rollback, only if the board does not power on or the EC misbehaves:"
 echo "sudo --preserve-env=BOARD,WINTERMUTE_ROOT \"\$(command -v flash)\" --ec $pre"
-echo "ec-pl-build: OK n=$n changed=$count build=$(sha "$new" | cut -c1-16) rollback=$(sha "$pre" | cut -c1-16)"
+echo "ec-pl-build: OK n=$n rows=$group changed=$count build=$(sha "$new" | cut -c1-16) rollback=$(sha "$pre" | cut -c1-16)"

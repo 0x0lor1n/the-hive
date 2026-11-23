@@ -331,9 +331,10 @@ show (which device a register drives) is not in it.
            undervolt_floor_mv, the lowest offset a tool sets
     [thermal]  hot; guard and hold_guard: `pkg` or a sensor name = degrees
     [ec]   header_sha256, region, size, banks, kvlog, kvlog_size, header,
-           body, load_va, pl_ptrs, fan_ptrs, ac_tables, k1_130w, rows_130w,
-           quiet_cpu, mailbox = {idx, data}, peek = {cmd, sub, base},
-           canary = {va, value}
+           body, load_va, pl_ptrs, fan_ptrs, ac_tables, quiet_cpu,
+           mailbox = {idx, data}, peek = {cmd, sub, base}, canary = {va, value}
+    [ec.pl_rows.<group>]  key = the ec-tables row key, rows = their count over
+           the AC tables; a group is named by the adapter wattage that selects it
     [ec.payloads]   sha256 = "what, flashed when"
     [ec.re]    landmarks of the code: where functions end, the mailbox
                window and the command byte, the command and event tables,
@@ -375,8 +376,8 @@ and `writes` say what the tool does is checked by whoever edits the row.
 `ec-tables`, `ec-digest` and `flash --ec` as the devshell builds them, so it
 runs inside the shell only. It works on copies of the dump in a temp dir: a
 build one watt above the pair the dump's rows hold, the old pair built on
-top of that and compared with the dump's own region byte for byte, every
-refusal with no slice left behind, `pl-set` and `fix` by hand against the
+top of that and compared with the dump's own region byte for byte, the same
+step on the `90w` row group, every refusal with no slice left behind, `pl-set` and `fix` by hand against the
 built slice, `fan-set` there and back, `fan` over all 320 curves, pointers
 bent out of the body, and the dump unchanged at the end.
 `flash` is driven into its two refusals only, which come before flashrom
@@ -485,7 +486,7 @@ No tool here needs the SPI clip. `dump` and `flash` do; their bodies are in
 | `ec-digest` | command | files | no | an EC region slice or full dump | the payload digest in place (`fix`) | - |
 | `ec-tables` | command | files | no | an EC region slice or full dump | table rows / fan steps in place (`pl-set`, `fan-set`, `patch`) | - |
 | `ec-kvlog` | command | files | no | full dumps or EC region slices | nothing | - |
-| `ec-pl-build` | command | files | no | the clip session's dump, the last slice written | `recon/$BOARD/ec-pre<n>.bin`, `ec-<n>-pl<W>.bin`, copies in the archive | - |
+| `ec-pl-build` | command | files | no | the clip session's dump, the last slice written | `recon/$BOARD/ec-pre<n>.bin`, `ec-<n>-pl<W>.bin` (`ec-<n>-<group>-pl<W>.bin` for a row group other than `130w`), copies in the archive | - |
 | `ec-fan` | command | board | yes | the mailbox: tach, fan loop state, thermal mode | the mailbox; fan target and loop switch (`set`, `auto`), the mode byte in VBAT RAM (`mode <name>`) | 2026-11-22, flash #51: `rpm`, `loop`, `mode` |
 | `ec-pl` | command | board | yes | EC memory through the mailbox peek, the words of `[ec.pl]` | the mailbox | 2026-11-22, flash #51: `show` |
 | `ec-dockcfg` | command | board | yes | the mailbox: the dock-config properties | the mailbox; one field of VBAT RAM (`set`) | 2026-11-22, flash #51: `get` |

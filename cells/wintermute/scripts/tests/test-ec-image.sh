@@ -28,8 +28,9 @@ for v in /sys/bus/usb/devices/*/idVendor; do
 done
 export BOARD=${BOARD:-xeon}
 vals=$(python3 -B "$scripts/lib/board.py" test-ec-image ec.region ec.size ec.banks ec.header.0 ec.body.0 \
-  ec.body.1 ec.ac_tables ec.k1_130w ec.rows_130w ec.quiet_cpu.0 ec.load_va ec.fan_ptrs ec.pl_ptrs) || exit 1
-read -r REGION SIZE BANKS HEADER BODY DIGEST TABLES K1 ROWS QUIET LOADVA FANPTRS PLPTRS <<EOF
+  ec.body.1 ec.ac_tables ec.pl_rows.130w.key ec.pl_rows.130w.rows ec.pl_rows.90w.key ec.pl_rows.90w.rows \
+  ec.quiet_cpu.0 ec.load_va ec.fan_ptrs ec.pl_ptrs) || exit 1
+read -r REGION SIZE BANKS HEADER BODY DIGEST TABLES K1 ROWS K90 ROWS90 QUIET LOADVA FANPTRS PLPTRS <<EOF
 $(printf '%s\n' "$vals" | tr '\n' ' ')
 EOF
 ec-digest check "$dump" "$REGION" >/dev/null 2>&1 || refuse "the EC region of $dump fails its digests"
@@ -37,7 +38,11 @@ cur=$(ec-tables pl-get "$dump" "$REGION" "$TABLES" "$K1" 2>/dev/null) || refuse 
 read -r OLD1 OLD2 _ <<<"$cur"
 { [ "$OLD1" -ge 2 ] && [ "$OLD2" -le 254 ]; } || refuse "the rows hold PL1 $OLD1 W / PL2 $OLD2 W, no room for a step either way"
 A=$((OLD1 + 1)) B=$((OLD2 + 1)) # the pair the cases build
-N=7 M=8                         # flash numbers: file names carry them, nothing else does
+# The 90w group has its own pair: the chip may carry a build on one group and not the other.
+cur=$(ec-tables pl-get "$dump" "$REGION" "$TABLES" "$K90" 2>/dev/null) || refuse "the rows with key $K90 do not hold one PL1 / PL2 pair"
+read -r OLD1_90 OLD2_90 _ <<<"$cur"
+[ "$OLD2_90" -le 254 ] || refuse "the rows with key $K90 hold PL2 $OLD2_90 W, no room for a step up"
+N=7 M=8 # flash numbers: file names carry them, nothing else does
 
 T=$(mktemp -d)
 before=$(sha256sum <"$dump")
@@ -121,7 +126,7 @@ d=$T/good r=$(rd "$d")
 mk "$d" "$tag"
 rc=$(build "$d")
 new=$r/ec-$N-$(what "$A" "$B").bin pre=$r/ec-pre$N.bin
-[ "$rc" = 0 ] && tail -n 1 "$d/out.txt" | grep -q "^ec-pl-build: OK n=$N changed="
+[ "$rc" = 0 ] && tail -n 1 "$d/out.txt" | grep -q "^ec-pl-build: OK n=$N rows=130w changed="
 check "PL1 $OLD1 -> $A W, PL2 $OLD2 -> $B W: exit 0, OK last" "$d/out.txt"
 [ "$(ec-tables pl-get "$new" 0 "$TABLES" "$K1")" = "$A $B $ROWS" ] && ec-digest check "$new" 0 >/dev/null
 check "the build: the rows hold $A / $B W, both digests ok"
@@ -221,7 +226,7 @@ refused "no archive directory" "$d" "$(run "$d" "$N" "$T/ref.bin" "$A" "$B" "$d/
   "is not a writable directory"
 
 WINTERMUTE_ROOT=$T/u ec-pl-build >"$T/u.txt" 2>&1
-[ $? = 2 ] && grep -q '^usage: ec-pl-build <n>' "$T/u.txt"
+[ $? = 2 ] && grep -q '^usage: ec-pl-build \[--rows <group>\] <n>' "$T/u.txt"
 check "no arguments: usage, exit 2" "$T/u.txt"
 WINTERMUTE_ROOT=$T/u ec-pl-build 5x "$T/ref.bin" "$A" "$B" "$T" >/dev/null 2>&1
 [ $? = 2 ]
@@ -238,7 +243,7 @@ tag2=pre$M-20260102-0000
 d=$T/back r=$(rd "$d")
 mk "$d" "$tag2" "$T/after.bin"
 rc=$(run "$d" "$M" "$T/built.bin" "$OLD1" "$OLD2" "$d/fw")
-[ "$rc" = 0 ] && tail -n 1 "$d/out.txt" | grep -q "^ec-pl-build: OK n=$M changed="
+[ "$rc" = 0 ] && tail -n 1 "$d/out.txt" | grep -q "^ec-pl-build: OK n=$M rows=130w changed="
 check "the old pair on top of the build: exit 0, OK last" "$d/out.txt"
 cmp -s "$r/ec-$M-$(what "$OLD1" "$OLD2").bin" "$T/ref.bin"
 check "that build is the dump's region again, byte for byte"
@@ -258,6 +263,33 @@ rc=$(run "$d" "$N" "$T/ref.bin" "$low" "$OLD2" "$d/fw")
   grep -q "($ROWS in the rows)" "$d/out.txt"
 check "PL1 alone: $ROWS bytes in the rows" "$d/out.txt"
 
+# The 90w group: the rows a 90-129 W source selects, the brick through the dock among them.
+A90=$((OLD1_90 + 1)) B90=$((OLD2_90 + 1))
+d=$T/rows90 r=$(rd "$d")
+mk "$d" "$tag"
+rc=$(run "$d" --rows 90w "$N" "$T/ref.bin" "$A90" "$B90" "$d/fw")
+new90=$r/ec-$N-90w-$(what "$A90" "$B90").bin
+[ "$rc" = 0 ] && tail -n 1 "$d/out.txt" | grep -q "^ec-pl-build: OK n=$N rows=90w changed=" &&
+  grep -q "^== patch: rows 90w (key $K90, $ROWS90 rows): PL1 $OLD1_90 -> $A90 W, PL2 $OLD2_90 -> $B90 W" "$d/out.txt"
+check "--rows 90w, PL1 $OLD1_90 -> $A90 W, PL2 $OLD2_90 -> $B90 W: exit 0, the group in the patch and OK lines" "$d/out.txt"
+[ -e "$new90" ] && [ "$(ec-tables pl-get "$new90" 0 "$TABLES" "$K90")" = "$A90 $B90 $ROWS90" ] &&
+  [ "$(ec-tables pl-get "$new90" 0 "$TABLES" "$K1")" = "$OLD1 $OLD2 $ROWS" ] && ec-digest check "$new90" 0 >/dev/null
+check "the slice carries the group in its name; its rows hold the pair, the 130w rows as in the dump, digests ok"
+{ cmp -l "$r/ec-pre$N.bin" "$new90" || true; } >"$T/diff.txt"
+[ "$(gawk -v b="$BODY" -v d="$DIGEST" '$1 - 1 >= b && $1 - 1 < d' "$T/diff.txt" | wc -l)" = $((2 * ROWS90)) ] &&
+  [ "$(gawk -v b="$BODY" -v d="$DIGEST" '$1 - 1 < b || $1 - 1 >= d + 32' "$T/diff.txt" | wc -l)" = 0 ]
+check "--rows 90w: $((2 * ROWS90)) bytes of the payload changed, the rest in the payload digest, none elsewhere"
+d=$T/nogroup
+mk "$d" "$tag"
+refused "a group the board file does not have" "$d" "$(run "$d" --rows 95w "$N" "$T/ref.bin" "$A" "$B" "$d/fw")" "not started" \
+  "no ec.pl_rows.95w.key in the"
+WINTERMUTE_ROOT=$T/u ec-pl-build --rows "$N" "$T/ref.bin" "$A" "$B" "$T" >"$T/u.txt" 2>&1
+[ $? = 2 ] && grep -q '^usage: ec-pl-build' "$T/u.txt"
+check "--rows that eats the flash number: usage, exit 2" "$T/u.txt"
+WINTERMUTE_ROOT=$T/u ec-pl-build --rows 'x y' "$N" "$T/ref.bin" "$A" "$B" "$T" >"$T/u.txt" 2>&1
+[ $? = 2 ] && grep -q '^usage: ec-pl-build' "$T/u.txt"
+check "a group name with a space: usage, exit 2" "$T/u.txt"
+
 echo "# ec-tables"
 f=$T/t.bin
 cp "$T/ref.bin" "$f"
@@ -276,10 +308,42 @@ plset() { ec-tables pl-set "$f" 0 "$@"; }
 [ "$(ec-tables pl-get "$f" 0 "$TABLES" "$K1")" = "$OLD1 $OLD2 $ROWS" ] &&
   [ "$(ec-tables pl-get "$dump" "$REGION" "$TABLES" "$K1")" = "$OLD1 $OLD2 $ROWS" ]
 check "pl-get: the same pair and row count from the slice and from the dump at the region offset"
+# Rows of a group by k2: the dump of the tables lists each row's k2 once per table, so the first k2 selects
+# one row per table, and the rest of the list the others.
+k2s=$(
+  python3 -B - "$f" "${TABLES%%,*}" "$K1" "$PLPTRS" "$LOADVA" "$BODY" <<'PY'
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+t, k1, ptrs, va, body = (int(x) for x in sys.argv[2:])
+p = struct.unpack_from("<I", d, ptrs - va + body + 4 * t)[0] - va + body
+k2 = []
+while not (d[p] == 0 and d[p + 1] == 0 and d[p + 2] == 0) or not k2:
+    if d[p] == k1:
+        k2.append(d[p + 1])
+    p += 12
+print(*k2)
+PY
+)
+set -- $k2s
+first=$1
+shift
+rest=$(
+  IFS=,
+  echo "$*"
+)
+ntab=$(tr ',' '\n' <<<"$TABLES" | wc -l)
+[ "$(ec-tables pl-get "$f" 0 "$TABLES" "$K1:$first")" = "$OLD1 $OLD2 $ntab" ]
+check "pl-get with one k2: one row per table"
+[ "$(ec-tables pl-get "$f" 0 "$TABLES" "$K1:$rest")" = "$OLD1 $OLD2 $((ROWS - ntab))" ] &&
+  [ "$(ec-tables pl-get "$f" 0 "$TABLES" "$K1:$first,$rest")" = "$OLD1 $OLD2 $ROWS" ]
+check "pl-get with the other k2 values: the rest of the group; with all of them: the group"
 [ "$(ec-tables dump "$f" 0 | wc -l)" = 16 ] && ec-tables dump "$f" 0 | grep -Eq "^ *${TABLES%%,*} 0x[0-9a-f]+ +[0-9]+ rows  PL1 \[.*\b$OLD1\b"
 check "dump: sixteen tables, the first AC one lists PL1 $OLD1"
 kept "pl-set, an old value the rows do not hold" 1 "pl1 is $OLD1, not $A" plset "$TABLES" "$K1" pl1 "$A" "$((A + 1))" "$ROWS"
 kept "pl-set, one row fewer than there are" 1 "rows with k1 $K1, expected $((ROWS - 1))" plset "$TABLES" "$K1" pl1 "$OLD1" "$A" "$((ROWS - 1))"
+kept "pl-set, a k2 list that selects fewer rows than named" 1 "rows with k1 $K1 k2 $first, expected $ROWS" plset "$TABLES" "$K1:$first" pl1 "$OLD1" "$A" "$ROWS"
+kept "pl-get, a key with a colon and no k2" 2 "ec-tables pl-get <image>" ec-tables pl-get "$f" 0 "$TABLES" "$K1:"
+kept "pl-get, a k2 that is not a number" 2 "ec-tables pl-get <image>" ec-tables pl-get "$f" 0 "$TABLES" "$K1:x"
 kept "pl-set, PL1 above the PL2 of its row" 1 "PL1 $B above PL2 $OLD2" plset "$TABLES" "$K1" pl1 "$OLD1" "$B" "$ROWS"
 kept "pl-set, PL2 below the PL1 of its row" 1 "PL1 $OLD1 above PL2 $low" plset "$TABLES" "$K1" pl2 "$OLD2" "$low" "$ROWS"
 kept "pl-set, one table named twice" 1 "two indices share a table" plset "${TABLES%%,*},${TABLES%%,*}" "$K1" pl1 "$OLD1" "$A" "$ROWS"

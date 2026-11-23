@@ -27,12 +27,19 @@ load_va = 0xD0000      # the body loads here; VA - file offset = load_va - body[
 pl_ptrs = 0xF2168      # 16 pointers to the power-limit row tables
 fan_ptrs = 0xF3BF8     # 320 pointers to the fan curve structs
 ac_tables = [3, 7, 11, 15]   # this board on AC; the battery strap picks one of four copies
-k1_130w = 20           # row key of a 130 W adapter
-rows_130w = 20
 quiet_cpu = [230, 310] # the two quiet-mode CPU curves, rows 11 and 15
 mailbox = { idx = 0x910, data = 0x911 }
 peek = { cmd = 0xF0, sub = 1, base = 0xD0000 }   # u32 at base + a 24-bit offset, no bound check in the EC
 canary = { va = 0xEFBB0, value = 0xD0100 }
+
+# Row groups of the AC tables, by the adapter wattage the EC reads (thresholds 0xF1420): key is the
+# ec-tables row key `<k1>[:<k2,..>]`, rows the count over the four tables. ec-pl-build patches one group.
+[ec.pl_rows.130w]      # 130 W and up: the brick in the DC jack
+key = "20"
+rows = 20
+[ec.pl_rows.90w]       # 90-129 W: the same brick through the WD19TBS dock, which reports 100 W
+key = "18"
+rows = 20
 
 # Landmarks of the code, for scripts/ec/re/.
 [ec.re]

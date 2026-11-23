@@ -8,18 +8,20 @@ Layout (all VAs; file offset = VA - 0xCF000):
            a = battery/adapter class (0xEFBF8+0x3A list: 3/2/1 by index),
            b = board class (0 = 15 W U-board, 1 = 35 W H-board, ours),
            c = AC bit from 0x40081300 bit 29 inverted
-  row      12 bytes, +0 key k1, +2 PL1 W, +3 PL2 W, +4/+6 u16, +8 byte; the EC
-           shifts each <<3 into PECI WrPkgConfig 0x1A/0x1B (1/8 W units)
+  row      12 bytes, +0 / +1 keys k1 / k2 (adapter class / battery class), +2 PL1 W,
+           +3 PL2 W, +4/+6 u16, +8 byte; the EC shifts each <<3 into PECI
+           WrPkgConfig 0x1A/0x1B (1/8 W units)
 
     ec-tables dump <image> [offset]
     ec-tables patch <image> <old-W> <new-W> [offset]   PL1 only, in place
-    ec-tables pl-get <image> <offset> <tbl,tbl..> <k1>
+    ec-tables pl-get <image> <offset> <tbl,tbl..> <k1>[:<k2,k2..>]
         print "<PL1> <PL2> <rows>" for the rows of the given tables whose key
-        k1 matches; refuses unless they all hold the same pair
-    ec-tables pl-set <image> <offset> <tbl,tbl..> <k1> <pl1|pl2> <old-W> <new-W> <rows>
-        replace one field in the rows of the given tables whose key k1 matches,
-        in place; refuses unless every such row holds <old-W>, their number is
-        <rows>, and no row ends with PL1 above PL2
+        k1 matches, with a k2 list only those whose k2 is in it; refuses
+        unless they all hold the same pair
+    ec-tables pl-set <image> <offset> <tbl,tbl..> <k1>[:<k2,k2..>] <pl1|pl2> <old-W> <new-W> <rows>
+        replace one field in the rows pl-get would read, in place; refuses
+        unless every such row holds <old-W>, their number is <rows>, and no
+        row ends with PL1 above PL2
     ec-tables fan <image> [offset] [idx,idx..]
         dump fan curves, default the board's quiet CPU ones: idx, row, mode,
         sensor, VA, crit, the steps as down/up:rpm, and the 24 step bytes in
@@ -105,6 +107,19 @@ def ints(s):
     return [int(i) for i in s.split(",")]
 
 
+def key(s):
+    """`<k1>` or `<k1>:<k2,k2..>` -> (k1, the k2 values or None for every row of the group, the text for messages)."""
+    k1, colon, k2 = s.partition(":")
+    if colon and not k2:
+        raise ValueError(s)
+    k2s = sorted(set(ints(k2))) if k2 else None
+    return int(k1), k2s, f"k1 {int(k1)}" + (" k2 " + ",".join(map(str, k2s)) if k2s else "")
+
+
+def picked(r, k1, k2s):
+    return r[0] == k1 and (k2s is None or r[1] in k2s)
+
+
 def fan(img, idxs):
     for idx in idxs:
         va, p = img.fan_struct(idx)
@@ -130,9 +145,9 @@ def parse(a):
             return cmd, path, int(a[4], 0) if len(a) > 4 else 0, [int(a[2]), int(a[3])]
         o = int(a[2], 0)
         if cmd == "pl-get":
-            return cmd, path, o, [ints(a[3]), int(a[4])]
+            return cmd, path, o, [ints(a[3]), key(a[4])]
         if cmd == "pl-set":
-            return cmd, path, o, [ints(a[3]), int(a[4]), {"pl1": 2, "pl2": 3}[a[5]], int(a[6]), int(a[7]), int(a[8])]
+            return cmd, path, o, [ints(a[3]), key(a[4]), {"pl1": 2, "pl2": 3}[a[5]], int(a[6]), int(a[7]), int(a[8])]
         return cmd, path, o, [ints(a[3]), bytes.fromhex(a[4]), bytes.fromhex(a[5])]
     except (ValueError, KeyError):
         board.usage(__doc__)
@@ -147,17 +162,17 @@ def main():
             pl2 = sorted({r[3] for _, r in rows})
             print(f"{i:2} {va:#x} {len(rows):3} rows  PL1 {pl1}  PL2 {pl2}")
     elif cmd == "pl-get":
-        idxs, k1 = args
+        idxs, (k1, k2s, keys) = args
         tabs = {i: rows for i, _, rows in img.tables()}
         if not all(i in tabs for i in idxs):
             sys.exit(f"{TOOL}: not started, a table index outside 0..15")
-        hit = [r for i in idxs for _, r in tabs[i] if r[0] == k1]
+        hit = [r for i in idxs for _, r in tabs[i] if picked(r, k1, k2s)]
         pairs = sorted({(r[2], r[3]) for r in hit})
         if len(pairs) != 1:
-            sys.exit(f"{TOOL}: not started, {len(hit)} rows with k1 {k1} hold {len(pairs)} PL1/PL2 pairs {pairs}")
+            sys.exit(f"{TOOL}: not started, {len(hit)} rows with {keys} hold {len(pairs)} PL1/PL2 pairs {pairs}")
         print(*pairs[0], len(hit))
     elif cmd == "pl-set":
-        idxs, k1, field, old, new, want = args
+        idxs, (k1, k2s, keys), field, old, new, want = args
         name = "pl1" if field == 2 else "pl2"
         if not 0 < new < 256:
             sys.exit(f"{TOOL}: not started, new value must fit the row byte")
@@ -166,9 +181,9 @@ def main():
             sys.exit(f"{TOOL}: not started, a table index outside 0..15")
         if len({tabs[i][0] for i in idxs}) != len(idxs):
             sys.exit(f"{TOOL}: not started, two indices share a table")
-        hit = [(i, n, o + p) for i in idxs for n, (p, r) in enumerate(tabs[i][1]) if r[0] == k1]
+        hit = [(i, n, o + p) for i in idxs for n, (p, r) in enumerate(tabs[i][1]) if picked(r, k1, k2s)]
         if len(hit) != want:
-            sys.exit(f"{TOOL}: not started, {len(hit)} rows with k1 {k1}, expected {want}")
+            sys.exit(f"{TOOL}: not started, {len(hit)} rows with {keys}, expected {want}")
         for i, n, p in hit:
             if img.d[p + field] != old:
                 sys.exit(f"{TOOL}: not started, table {i} row {n}: {name} is {img.d[p + field]}, not {old}")
