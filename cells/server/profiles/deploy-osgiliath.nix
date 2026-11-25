@@ -48,9 +48,9 @@ in {
     # alike and ssh takes it as is.
     targetHost = yggAddr;
     targetUser = "root";
-    # The workstation's own ygg tunnel is off by default (`vpn up yggdrasil`);
-    # the router always sits on the mesh, so jump through it.
-    sshOptions = ["-o" "ProxyJump=minas-tirith"];
+    # Straight over the workstation's own tunnel: `vpn up yggdrasil` first.
+    # No ProxyJump via the router: its LAN address is unreachable off-site,
+    # and on-site the jump buys nothing once the tunnel is up.
     # 1 vCPU / 1.9 GB / no swap cannot build a NixOS closure.
     buildOnTarget = false;
     tags = ["vps"];
