@@ -160,6 +160,27 @@
         ${lib.getExe hermes-agent} config set plugins.enabled "[''${rest}\"$name\"]"
       fi
     done
+
+    # A client's MCP server. The token is an agenix file in .env shape
+    # (role-freelance.nix), readable by that role's holder only; it is copied
+    # into ~/.hermes/.env and config.yaml carries just the `''${env:..}` ref.
+    # The server is registered only where the token is: an account without it
+    # would otherwise fail to connect at every start. `config get` masks the
+    # header, so the url is the idempotency check.
+    ${lib.optionalString (config.age.secrets ? mcp-kodel) ''
+      tok=${config.age.secrets.mcp-kodel.path}
+      if [ -r "$tok" ]; then
+        env="$HOME/.hermes/.env"
+        { [ -f "$env" ] && grep -v '^KODEL_PAT=' "$env" || true; cat "$tok"; } > "$env.tmp"
+        chmod 600 "$env.tmp"
+        mv "$env.tmp" "$env"
+        url=https://kodel.mdaudit.dev/api/mcp
+        if [ "$(${lib.getExe hermes-agent} config get mcp_servers.kodel.url 2>/dev/null || true)" != "$url" ]; then
+          ${lib.getExe hermes-agent} config set mcp_servers.kodel.url "$url"
+          ${lib.getExe hermes-agent} config set mcp_servers.kodel.headers.Authorization 'Bearer ''${env:KODEL_PAT}'
+        fi
+      fi
+    ''}
   '';
 in {
   environment.systemPackages = [

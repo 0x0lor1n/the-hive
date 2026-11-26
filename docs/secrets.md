@@ -58,7 +58,7 @@ workstation TPMs, the recovery key is an `extraEncryptionPubkeys` entry.
 
 | path | what |
 |---|---|
-| `secrets/ssh/`, `secrets/vpn/`, `secrets/gitleaks/` | hand-made sources (`rekeyFile`), to the masters |
+| `secrets/ssh/`, `secrets/vpn/`, `secrets/gitleaks/`, `secrets/mcp/` | hand-made sources (`rekeyFile`), to the masters |
 | `secrets/generated/<host>/` | generator output (`zfs-rpool-passphrase`, `user-ssh-key`), to the masters |
 | `secrets/rekeyed/<host>/` | the same values re-encrypted to `globals.hosts.<host>.sshHostPubkey`; committed (`storageMode = "local"`) |
 

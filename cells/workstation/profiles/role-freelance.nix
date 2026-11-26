@@ -18,6 +18,14 @@ in
     age.secrets = {
       vpn-w-ovpn = vpn.secret "w.ovpn";
       vpn-w-auth = vpn.secret "w-auth";
+      # A client's MCP server token, one `KODEL_PAT=` line in .env shape.
+      # hermes-seed-proxy (agent-proxy.nix) copies it into ~/.hermes/.env; the
+      # config.yaml side holds only `${env:KODEL_PAT}`.
+      mcp-kodel = {
+        rekeyFile = "${inputs.self.outPath}/secrets/mcp/kodel.env.age";
+        owner = lib.head config.hive.roleHolders.freelance;
+        mode = "0400";
+      };
     };
 
     # Split-horizon: the pushed resolver answers internal 10.x for hosts
