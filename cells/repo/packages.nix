@@ -55,6 +55,10 @@ in {
   # httpx.Timeout hermes passes fails the SDK's isinstance and ends up as the
   # socket connect timeout -> TypeError before any request leaves. Drop once
   # upstream moves to anthropic 1.x or llm-agents pins 0.x.
+  # mcp-oauth-import: upstream pins mcp==2.0.0, llm-agents builds against
+  # nixpkgs mcp 1.29, whose oauth2 module lacks OAuthRegistrationError; the
+  # import sits in the OAuth flow's except branch, so any flow hiccup (even
+  # `hermes mcp login`) ended in ImportError. Drop once llm-agents ships mcp 2.x.
   hermes-agent = withNixq (llmAgents.hermes-agent.overrideAttrs (old: {
     patches =
       (old.patches or [])
@@ -62,6 +66,7 @@ in {
         ./hermes-skin-pt-classes.patch
         ./hermes-herdr-extended-enter.patch
         ./hermes-anthropic-timeout-type.patch
+        ./hermes-mcp-oauth-import.patch
       ];
   }));
   # The two per-tty agents + opencode's plugin bundle, installed into both

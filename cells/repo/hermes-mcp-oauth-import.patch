@@ -1,0 +1,14 @@
+--- a/tools/mcp_oauth_provider.py
++++ b/tools/mcp_oauth_provider.py
+@@ -256,7 +256,10 @@
+                     except _RefreshCompletedByPeer:
+                         break
+                     except Exception as exc:
+-                        from mcp.client.auth.oauth2 import OAuthRegistrationError
++                        # mcp 2.0 re-exports it from oauth2; 1.x has it only in
++                        # exceptions. A failed import here replaced every OAuth
++                        # flow error (and the login itself) with an ImportError.
++                        from mcp.client.auth.exceptions import OAuthRegistrationError
+                         if (isinstance(exc, OAuthRegistrationError) and discovery_failures
+                                 and self.context.oauth_metadata is None):
+                             raise _with_discovery_context(exc, discovery_failures) from exc
