@@ -179,6 +179,13 @@
           ${lib.getExe hermes-agent} config set mcp_servers.kodel.url "$url"
           ${lib.getExe hermes-agent} config set mcp_servers.kodel.headers.Authorization 'Bearer ''${env:KODEL_PAT}'
         fi
+        # The same client's personal ORION server: no token here, OAuth in the
+        # browser once (`hermes mcp login orion`), tokens kept under ~/.hermes.
+        url=https://orion.mdaudit.ru/api/mcp/personal
+        if [ "$(${lib.getExe hermes-agent} config get mcp_servers.orion.url 2>/dev/null || true)" != "$url" ]; then
+          ${lib.getExe hermes-agent} config set mcp_servers.orion.url "$url"
+          ${lib.getExe hermes-agent} config set mcp_servers.orion.auth oauth
+        fi
       fi
     ''}
   '';
