@@ -7,7 +7,7 @@
 }: {
   lib,
   config,
-  host,
+  globals,
   ...
 }: let
   vpn = import ./__vpn-lib.nix {inherit inputs config;};
@@ -28,17 +28,24 @@ in
       };
     };
 
-    # Split-horizon: the pushed resolver answers internal 10.x for hosts
-    # whose public addresses are dead from inside the tunnel.
-    # redirect-gateway takes api.anthropic.com too, and it is unreachable
-    # through w (pxpipe 502s); send Anthropic's inbound /23 around it.
-    # The client's network overlaps the home LAN (192.168.10.0/24); the
-    # on-link route beats redirect-gateway's /1s, so the hosts reached on
-    # their side need a /32 into the tunnel. Home .33 is unreachable while w is up.
-    services.openvpn.servers.w = vpn.ovpn "w" true ''
-      route 160.79.104.0 255.255.254.0 net_gateway
-      route 192.168.10.33 255.255.255.255 vpn_gateway
-    '';
+    # Split tunnel: only the client's networks go into w, the pushed
+    # redirect-gateway is refused. The pushed resolver stays (internal names).
+    # Their list overlaps the home LAN: those hosts go in as /32s and are
+    # unreachable at home while w is up.
+    services.openvpn.servers.w = let
+      nets = globals.freelance.vpnRoutes;
+      mask = len: let
+        octet = i: lib.elemAt [0 128 192 224 240 248 252 254 255] (lib.max 0 (lib.min 8 (len - 8 * i)));
+      in
+        lib.concatMapStringsSep "." (i: toString (octet i)) [0 1 2 3];
+      route = cidr: let
+        p = lib.splitString "/" cidr;
+      in "route ${lib.head p} ${mask (lib.toInt (lib.last p))} vpn_gateway";
+    in
+      vpn.ovpn "w" true ''
+        pull-filter ignore "redirect-gateway"
+        ${lib.concatMapStringsSep "\n" route nets}
+      '';
 
     # AUTH_FAILED (MFA push not yet approved) exits 0; Restart=always turned
     # that into a push storm. Link drops are handled in-process by ping-restart.

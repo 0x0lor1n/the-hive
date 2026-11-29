@@ -59,6 +59,14 @@
           default = null;
         };
 
+        # Encrypted half. CIDRs routed into the freelance tunnel (split
+        # tunnel, role-freelance.nix); the client's network map stays out of
+        # the public repo. [] = nothing routed into it.
+        freelance.vpnRoutes = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [];
+        };
+
         hosts = lib.mkOption {
           default = {};
           type = lib.types.attrsOf (
