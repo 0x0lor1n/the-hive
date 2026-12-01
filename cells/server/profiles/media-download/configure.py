@@ -659,7 +659,8 @@ class Jellyfin:
 def configure_jellyfin():
     log("== jellyfin")
     jf = Jellyfin()
-    pub = wait_for("jellyfin", lambda: jf("GET", "/System/Info/Public"))
+    # While starting up Jellyfin already answers, without the wizard flag.
+    pub = wait_for("jellyfin", lambda: (i := jf("GET", "/System/Info/Public")) and "StartupWizardCompleted" in i and i)
     admin = credential("jellyfin-admin")
     if not admin:
         log("  -- no jellyfin-admin credential: wizard/libraries/users skipped")
