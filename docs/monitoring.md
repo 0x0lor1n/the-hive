@@ -217,12 +217,5 @@ Alertmanager bridge in clear. The phone subscribes over its own yggdrasil
 peering (its key in `site.yggdrasil.allowedPublicKeys`): ygg0 gets the
 Grafana and ntfy ports, the WAN gets nothing.
 
-Vontar X5 iperf3 server (rooted Android, no Nix). A box reset loses it; the
-probe then writes no vontar speed:
-
-```bash
-nix build --impure --expr '(import <nixpkgs> {}).pkgsCross.aarch64-multiplatform.pkgsStatic.iperf3'
-adb push result/bin/iperf3 /data/local/tmp/iperf3
-# /data/adb/service.d/iperf3.sh (Magisk, root, after boot_completed):
-#   exec /data/local/tmp/iperf3 -s -D -p 5201 --logfile /data/local/tmp/iperf3.log
-```
+Vontar X5 iperf3 server (rooted Android, no Nix): `docs/vontar.md`. A box
+reset loses it; the probe then writes no vontar speed.

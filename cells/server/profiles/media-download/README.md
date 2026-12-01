@@ -89,13 +89,8 @@ journalctl -u media-configure -o cat
 
 ## Vontar X5 (Android TV, 192.168.10.103, DHCP lease)
 
-    adb connect 192.168.10.103:5555
-    adb install -r jellyfin-androidtv-v0.19.x-libre.apk   # from GitHub releases
-    adb shell monkey -p org.jellyfin.androidtv 1
-
-In the app: server `http://192.168.10.10:8096`, user `tv`. Playback →
-*Exoplayer*, passthrough audio on. Also on the box (not ours): Kodi, NUM,
-TorrServer client.
+The client for the `tv` user. Its Jellyfin, Kodi and TorrServe settings are
+set by hand on the box: `docs/vontar.md`.
 
 ## Still open
 

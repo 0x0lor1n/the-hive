@@ -48,6 +48,7 @@ docs/install-workstation.md  a new workstation end to end
 docs/keys/                   keybindings (Russian); docs/cheatsheets/ printable
 docs/nas-*.md                imladris: hardware, ZFS layout, vs Synology
 docs/monitoring.md           dashboards, alerts, textfile metrics, backup tiers, 10G link
+docs/vontar.md               the Android TV box: what is set by hand (iperf3, Jellyfin, Kodi, TorrServe)
 ```
 
 ## Layout
