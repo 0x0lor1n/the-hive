@@ -7,7 +7,7 @@ One flake for the fleet, on [rensa](https://gitlab.com/rensa-nix/). Ported from
 |---|---|---|---|
 | osgiliath | blog + radio | VPS, snowcore.io | nginx, [hisilome](https://github.com/0x0lor1n/hisilome): <https://hisilo.me>, liquidsoap + icecast |
 | minas-tirith | router + monitoring | CWWK S8, Intel N305 | nftables WAN/LAN, fiber bypass, yggdrasil; prometheus, alertmanager, grafana, ntfy |
-| imladris | NAS | MSI B250M PRO-VD, Intel i5-6600T | ZFS `tank` (3x IronWolf raidz1) + `fast` (3x NVMe raidz1), sanoid + warm backup, ATX watchdog, TorrServer |
+| imladris | NAS | MSI B250M PRO-VD, Intel i5-6600T | ZFS `tank` (3x IronWolf raidz1) + `fast` (3x NVMe raidz1), sanoid + warm backup, TorrServer |
 | elster | workstation, work | HP ZBook Firefly 16 G10 | dwl desktop, Entra login |
 | penrose | workstation, home | Dell Latitude 5580 | under maintenance |
 
@@ -35,7 +35,7 @@ yggdrasil (ntfy and grafana listen on LAN + `ygg0`, nothing on the WAN).
 Alerts: host down / osgiliath unreachable, pool > 80 % or degraded, disk
 > 50 °C, SMART failed / reallocated / pending sectors (critical when any
 pending or > 100 reallocated, plus a per-wave `...Now` alert while the count
-grows), imladris unclean boot (watchdog fired), warm backup failed or stale,
+grows), imladris unclean boot, warm backup failed or stale,
 any systemd unit failed. Secrets (grafana admin, ntfy users) are agenix-rekey
 generators -- `docs/secrets.md`.
 

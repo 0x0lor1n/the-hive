@@ -2,9 +2,9 @@
 # LAN-only: the firewall opens the ports on the single NIC, which sits on
 # br-lan behind the router; nothing here is reachable from outside.
 #
-# boot-marker: the ATX watchdog has no journal hook, so a oneshot on every
-# boot looks at the previous journal for "Reached target Shutdown" and writes
-# the verdict into node_exporter's textfile dir. The dir is persisted in
+# boot-marker: a oneshot on every boot looks at the previous journal for
+# "Reached target Shutdown" and writes the verdict into node_exporter's
+# textfile dir. The dir is persisted in
 # /state so the backup stamps survive a reboot (the boot marker is
 # rewritten every boot regardless).
 {

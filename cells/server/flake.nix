@@ -7,9 +7,6 @@
     # nixpkgs is lock-only: nothing in the osgiliath closure comes from it.
     # Pinned by rev; bump deliberately after `nix build github:0x0lor1n/hisilome`.
     hisilome.url = "github:0x0lor1n/hisilome/11f00c8";
-    # NAS power button/watchdog (profiles/atx-watchdog.nix); module only.
-    atx-watchdog.url = "github:0x0lor1n/atx-watchdog/908c11486eafe5710e8c2129ce5d4a812ed21f69";
-    atx-watchdog.inputs.nixpkgs.follows = "nixpkgs";
     # TRaSH custom formats + quality profiles for Sonarr/Radarr
     # (profiles/media-download.nix feeds docs/json to media-configure). Plain
     # source, pinned by rev: a bump re-applies every CF on the next deploy.

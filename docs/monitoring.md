@@ -52,7 +52,7 @@ tag, which gives the cross-links in the header.
 
 | uid | answers |
 |---|---|
-| `hive` (home) | **The-Hive**: is every box up (hosts table, up/down timeline), are the pools healthy and how full, when did each backup tier last succeed and how long it took. **Newest snapshots** (collapsed): snapshot age per dataset. **Network**: last daily speed test per link and traffic over each router port (WAN, DAC, Vontar). **Services**: the 9 web UIs, up/down with links, plus failed units on both hosts. **Auxiliary** (collapsed): helper units (exporters, timers, watchdog, FlareSolverr, torznab) by systemd state. Firing alerts are not on a dashboard: ntfy, or Alertmanager `:9093`. |
+| `hive` (home) | **The-Hive**: is every box up (hosts table, up/down timeline), are the pools healthy and how full, when did each backup tier last succeed and how long it took. **Newest snapshots** (collapsed): snapshot age per dataset. **Network**: last daily speed test per link and traffic over each router port (WAN, DAC, Vontar). **Services**: the 9 web UIs, up/down with links, plus failed units on both hosts. **Auxiliary** (collapsed): helper units (exporters, timers, FlareSolverr, torznab) by systemd state. Firing alerts are not on a dashboard: ntfy, or Alertmanager `:9093`. |
 | `imladris` | HDD temperatures and SMART 5/197/198 (with a "growing in 24 h" column), power-on hours, SMART status; NVMe temperatures; RAM/ARC/load/CPU temp; NIC throughput; pool, dataset and filesystem space. |
 | `minas-tirith` | NVMe, CPU, DIMM, ONU CPU and SFP temperatures; ONU RX power and reachability; load, RAM, free space, `rpool/logs/*` vs quota; per-port traffic. |
 | `city` | The same state drawn as a neon city (unsigned plugin `neon-city-panel`, built from git and recoloured from the palette in `monitoring-server.nix`). |
@@ -107,7 +107,7 @@ returns, or its first-boot alerts are muted too.
 | `OsgiliathUnreachable` | critical | osgiliath ssh port closed from the router for 5 m | VPS provider console |
 | `ExporterDown` | warning | one exporter silent for 1 m, host otherwise fine | `systemctl status prometheus-<x>-exporter` |
 | `BlackboxDown` | warning | the blackbox exporter is down for 5 m: host and service probes are blind | restart it on minas-tirith |
-| `ImladrisUncleanBoot` | warning | imladris came up without a clean shutdown | journal of the previous boot; ATX watchdog or power |
+| `ImladrisUncleanBoot` | warning | imladris came up without a clean shutdown | journal of the previous boot; hang reset or power |
 | `HostRebooted` | warning | any node host up < 15 min (2 m `for`); one push, no resolve | nothing if planned |
 | `SystemdUnitFailed` | warning | a unit failed for 10 m (backups excluded) | `journalctl -u <unit>` |
 | `ServiceDown` | warning | a web UI fails its HTTP probe for 2 m | `systemctl status <service>` |

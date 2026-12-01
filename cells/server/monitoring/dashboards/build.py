@@ -54,7 +54,7 @@ POOL_HEALTH = value_map(*((i, t, c) for i, (t, c) in enumerate([
 # listed by their timer: the service is inactive between runs by design, a
 # failed run shows up in "Failed units" instead.
 AUX_UNITS = [
-    "atx-watchdog-heartbeat.service", "smartd.service",
+    "smartd.service",
     "flaresolverr.service", "anilibria-torznab.service", "iperf3.service",
     "prometheus.service", "alertmanager.service", "alertmanager-ntfy.service",
     "prometheus-node-exporter.service", "prometheus-zfs-exporter.service",

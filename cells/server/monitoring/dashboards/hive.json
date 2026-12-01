@@ -1757,7 +1757,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "node_systemd_unit_state{name=~\"atx-watchdog-heartbeat\\\\.service|smartd\\\\.service|flaresolverr\\\\.service|anilibria-torznab\\\\.service|iperf3\\\\.service|prometheus\\\\.service|alertmanager\\\\.service|alertmanager-ntfy\\\\.service|prometheus-node-exporter\\\\.service|prometheus-zfs-exporter\\\\.service|prometheus-smartctl-exporter\\\\.service|prometheus-blackbox-exporter\\\\.service|yggdrasil\\\\.service|sanoid\\\\.timer|hot-backup\\\\.timer|warm-backup\\\\.timer|snapshot-age\\\\.timer|net-speed-probe\\\\.timer|onu-temps\\\\.timer\",state=\"active\"}",
+              "expr": "node_systemd_unit_state{name=~\"smartd\\\\.service|flaresolverr\\\\.service|anilibria-torznab\\\\.service|iperf3\\\\.service|prometheus\\\\.service|alertmanager\\\\.service|alertmanager-ntfy\\\\.service|prometheus-node-exporter\\\\.service|prometheus-zfs-exporter\\\\.service|prometheus-smartctl-exporter\\\\.service|prometheus-blackbox-exporter\\\\.service|yggdrasil\\\\.service|sanoid\\\\.timer|hot-backup\\\\.timer|warm-backup\\\\.timer|snapshot-age\\\\.timer|net-speed-probe\\\\.timer|onu-temps\\\\.timer\",state=\"active\"}",
               "legendFormat": "",
               "instant": true,
               "range": false,
