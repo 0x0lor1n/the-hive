@@ -18,9 +18,6 @@
   boot.extraModprobeConfig = "options pci_stub ids=8086:a2af";
   boot.kernelModules = ["kvm-intel"];
 
-  # storage-zfs-rollback is an initrd systemd unit.
-  boot.initrd.systemd.enable = true;
-
   boot.loader.systemd-boot.enable = true;
   boot.loader.systemd-boot.configurationLimit = 10;
   # Installed from a legacy-booted kexec (no EFI runtime): land in the
