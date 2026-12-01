@@ -118,7 +118,7 @@ in {
         p.backup-push
         p.log-pull-osgiliath
         p.monitoring-probes
-        # phone -> Jellyfin/Immich on imladris over ygg0 (TCP relay, :8096/:2283)
+        # phone -> Immich on imladris over ygg0 (TCP relay, :2283)
         p.ygg-relay
         p.deploy-minas-tirith
       ];

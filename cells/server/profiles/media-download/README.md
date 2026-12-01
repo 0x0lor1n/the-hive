@@ -99,11 +99,4 @@ TorrServer client.
 
 ## Still open
 
-- **Phone over ygg: "Unable to find a valid media source" on transcoded
-  anime** (Ergo Proxy: h264 + AC3/TrueHD + ASS subs; Texhnolyze: HEVC 10-bit +
-  FLAC). Atlantis (h264 + EAC3, direct play) works, so it is not bandwidth.
-  Server side the VAAPI transcode starts and produces segments fine (verified
-  with a synthetic PlaybackInfo + HLS fetch from the LAN). The phone client
-  never calls PlaybackInfo for these items — client side (device profile /
-  subtitle burn-in / ygg relay); needs client logs.
 - Lidarr `FLAC > MP3-320` never got a successful auto-grab verified.

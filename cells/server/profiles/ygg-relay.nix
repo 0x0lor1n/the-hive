@@ -15,7 +15,6 @@
 }: let
   upstream = "192.168.10.10";
   relays = {
-    jellyfin = 8096;
     immich = 2283;
   };
 in {

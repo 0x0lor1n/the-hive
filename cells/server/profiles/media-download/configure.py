@@ -700,7 +700,7 @@ def configure_jellyfin():
         sc["EnableMetrics"] = False
         jf("POST", "/System/Configuration", sc, raw=True)
 
-    # viewer account (TV box, phone): no admin, no deletion, Russian audio/subs
+    # viewer account (TV box): no admin, no deletion, Russian audio/subs
     tv = credential("jellyfin-tv")
     if tv:
         users = {u["Name"]: u for u in jf("GET", "/Users")}
