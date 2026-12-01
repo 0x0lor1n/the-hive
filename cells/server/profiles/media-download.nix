@@ -15,6 +15,8 @@
   peerPort = 42001;
   downloads = "/tank/media/downloads";
   incomplete = "/fast/downloads";
+  # Hand-added torrents (games); seeded from here, never imported.
+  torrents = "/tank/torrents";
   webPorts = {
     qbittorrent = 8080;
     prowlarr = 9696;
@@ -162,6 +164,10 @@ in {
         device = "fast/downloads";
         fsType = "zfs";
       };
+      ${torrents} = {
+        device = "tank/torrents";
+        fsType = "zfs";
+      };
       "/tank/media/series" = {
         device = "tank/media/series";
         fsType = "zfs";
@@ -183,7 +189,12 @@ in {
       "d ${incomplete}/incomplete 2775 qbittorrent media -"
     ]
     # save paths of the qbittorrent categories set by configure.py
-    ++ map (c: "d ${downloads}/complete/${c} 2775 qbittorrent media -") ["tv" "movies" "music"];
+    ++ map (c: "d ${downloads}/complete/${c} 2775 qbittorrent media -") ["tv" "movies" "music"]
+    ++ [
+      "z ${torrents} 2775 root media -"
+      "d ${torrents}/downloads 2775 qbittorrent media -"
+      "d ${torrents}/downloads/games 2775 qbittorrent media -"
+    ];
 
   # serverConfig stays empty: it would rewrite the seeded config on every start.
   services.qbittorrent = {
@@ -194,7 +205,7 @@ in {
     torrentingPort = peerPort;
   };
   systemd.services.qbittorrent = {
-    unitConfig.RequiresMountsFor = ["/var/lib/qbittorrent" downloads incomplete];
+    unitConfig.RequiresMountsFor = ["/var/lib/qbittorrent" downloads incomplete torrents];
     serviceConfig = {
       # Chowns the root-owned dataset root after the mount.
       StateDirectory = "qbittorrent";

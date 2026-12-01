@@ -33,6 +33,10 @@ LIBRARY = {"series": "/tank/media/series", "films": "/tank/media/films", "music"
            "anime": "/tank/media/anime"}
 DOWNLOADS = "/tank/media/downloads/complete"
 INCOMPLETE = "/fast/downloads/incomplete"
+# Hand-added torrents from private trackers; seeded indefinitely.
+GAMES = "/tank/torrents/downloads/games"
+# qbittorrent tags; trackers whose torrents are added by hand get one each.
+QBIT_TAGS = ["games", "tapochek"]
 READY_TIMEOUT = 300
 
 
@@ -571,34 +575,55 @@ def tune_sonarr_indexers(s, p):
 def configure_qbittorrent():
     log("== qbittorrent")
     base = f"http://{LAN_IP}:{PORTS['qbittorrent']}/api/v2"
-    cats = wait_for("qbittorrent", lambda: http("GET", f"{base}/torrents/categories") or {})
-    for c in ("tv", "movies", "music"):
-        path = f"{DOWNLOADS}/{c}"
-        form = urllib.parse.urlencode({"category": c, "savePath": path}).encode()
-        hdr = {"Content-Type": "application/x-www-form-urlencoded"}
-        if c not in cats:
-            urllib.request.urlopen(urllib.request.Request(f"{base}/torrents/createCategory", data=form, headers=hdr))
-            log(f"  + category {c}")
-        elif cats[c].get("savePath") != path:
-            urllib.request.urlopen(urllib.request.Request(f"{base}/torrents/editCategory", data=form, headers=hdr))
-            log(f"  ~ category {c} -> {path}")
+    hdr = {"Content-Type": "application/x-www-form-urlencoded"}
 
-    # No seeding: stop the torrent the moment it completes (ratio 0, action
-    # Stop). The *arr import from a stopped torrent, then remove it.
-    # Incomplete files live on fast (NVMe), see media-download.nix; save_path
-    # on tank is what makes qbit move them off fast on completion.
-    # qbit neither checks free space on temp_path nor preallocates, so a batch
-    # of UHD remuxes run in parallel fills the 1T quota and errors them all.
-    # Queueing caps how many grow there at once; slow torrents still count,
-    # or stalled ones would let more start.
-    want = {"max_ratio_enabled": True, "max_ratio": 0, "max_ratio_act": 0,
+    def post(path, params):
+        form = urllib.parse.urlencode(params).encode()
+        urllib.request.urlopen(urllib.request.Request(f"{base}{path}", data=form, headers=hdr))
+
+    cats = wait_for("qbittorrent", lambda: http("GET", f"{base}/torrents/categories") or {})
+    # Share limits live on the category (qbit >= 5.1), not globally: the *arr
+    # categories stop at ratio 0 (no seeding; the *arr import from the stopped
+    # torrent, then remove it), `games` seeds forever (private trackers).
+    # Seeding-time limits -1 = none; action Stop.
+    no_seed = {"ratioLimit": 0, "seedingTimeLimit": -1, "inactiveSeedingTimeLimit": -1,
+               "shareLimitsMode": "MatchAny", "shareLimitAction": "Stop"}
+    seed = {**no_seed, "ratioLimit": -1}
+    # All categories download via the global temp path on fast: random piece
+    # writes land on NVMe, the move to tank is one sequential copy.
+    want_cats = {c: ({"savePath": f"{DOWNLOADS}/{c}"}, no_seed) for c in ("tv", "movies", "music")}
+    want_cats["games"] = ({"savePath": GAMES}, seed)
+    for c, (paths, limits) in want_cats.items():
+        cur = cats.get(c)
+        same = cur is not None and cur.get("savePath") == paths["savePath"] \
+            and cur.get("ratio_limit") == limits["ratioLimit"] \
+            and cur.get("seeding_time_limit") == limits["seedingTimeLimit"] \
+            and cur.get("inactive_seeding_time_limit") == limits["inactiveSeedingTimeLimit"] \
+            and cur.get("share_limits_mode") == limits["shareLimitsMode"] \
+            and cur.get("share_limit_action") == limits["shareLimitAction"]
+        if same:
+            continue
+        post("/torrents/editCategory" if cur else "/torrents/createCategory", {"category": c, **paths, **limits})
+        log(f"  {'~' if cur else '+'} category {c} -> {paths['savePath']}, ratio {limits['ratioLimit']}")
+
+    missing = [t for t in QBIT_TAGS if t not in http("GET", f"{base}/torrents/tags")]
+    if missing:
+        post("/torrents/createTags", {"tags": ",".join(missing)})
+        log(f"  + tags {missing}")
+
+    # No global share limit (the categories carry it); queueing off, every
+    # torrent runs. Incomplete files live on fast (NVMe), see
+    # media-download.nix; save_path on tank is what makes qbit move them off
+    # fast on completion. qbit neither checks free space on temp_path nor
+    # preallocates: many UHD remuxes at once can fill the 1T quota.
+    want = {"max_ratio_enabled": False, "max_seeding_time_enabled": False,
+            "max_inactive_seeding_time_enabled": False,
             "temp_path_enabled": True, "temp_path": INCOMPLETE, "save_path": DOWNLOADS,
-            "queueing_enabled": True, "max_active_downloads": 10, "dont_count_slow_torrents": False}
+            "queueing_enabled": False}
     prefs = http("GET", f"{base}/app/preferences")
     if any(prefs.get(k) != v for k, v in want.items()):
-        form = urllib.parse.urlencode({"json": json.dumps(want)}).encode()
-        urllib.request.urlopen(urllib.request.Request(f"{base}/app/setPreferences", data=form, headers=hdr))
-        log(f"  ~ share limit: stop at ratio 0; incomplete -> {INCOMPLETE}, save -> {DOWNLOADS}, 10 active downloads")
+        post("/app/setPreferences", {"json": json.dumps(want)})
+        log(f"  ~ no global share limit, no queueing; incomplete -> {INCOMPLETE}, save -> {DOWNLOADS}")
 
 
 # ---- Jellyfin ----------------------------------------------------------------
