@@ -715,8 +715,13 @@ def configure_jellyfin():
             jf("POST", f"/Users/{u['Id']}/Password", {"NewPw": tv["PASSWORD"]}, raw=True)
             log(f"  ~ user {tv['USERNAME']} password")
         pol = dict(u["Policy"])
+        # No video transcoding: the i5-6600T cannot re-encode 4K HDR in real
+        # time (libx264 + tonemapx stalls every few seconds); the client plays
+        # it directly or not at all. Remux and audio transcoding stay on.
         pol.update({"IsAdministrator": False, "EnableContentDeletion": False, "EnableRemoteAccess": True,
-                    "EnableMediaPlayback": True, "EnableAllFolders": True, "EnableAllDevices": True})
+                    "EnableMediaPlayback": True, "EnableAllFolders": True, "EnableAllDevices": True,
+                    "EnableVideoPlaybackTranscoding": False, "EnablePlaybackRemuxing": True,
+                    "EnableAudioPlaybackTranscoding": True})
         if pol != u["Policy"]:
             jf("POST", f"/Users/{u['Id']}/Policy", pol, raw=True)
             log(f"  ~ user {tv['USERNAME']} policy")
