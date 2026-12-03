@@ -37,7 +37,7 @@
     # CachyOS kernel + matching zfs_cachyos, pre-built on nyx-cache.chaotic.cx.
     # Branch, not a rev: the cache tracks this branch's head, and nixpkgs
     # above follows this lock. Only the overlay is consumed (layer-kernel,
-    # gaming-steam); nyx's NixOS modules are not imported (mkSystem passes a
+    # gaming-heroic); nyx's NixOS modules are not imported (mkSystem passes a
     # ready `pkgs`, so `nixpkgs.overlays` from a module would be silently
     # ignored anyway).
     chaotic.url = "github:chaotic-cx/nyx/nyxpkgs-unstable";
