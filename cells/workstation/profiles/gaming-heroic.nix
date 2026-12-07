@@ -46,6 +46,7 @@
     }) [
       ".config/heroic"
       ".config/legendary"
+      ".local/share/umu"
       "Games"
     ];
 }
