@@ -94,6 +94,9 @@ in {
         # pointing at the freed scene tree; checkidleinhibitor then segfaults.
         # Same fix upstream applied to toplevels in 4847f97.
         ./packages/dwl/patches/layer-idle-inhibitor-uaf.patch
+        # An X11 transient whose owner is unmapped (Inno Setup: 1x1 "Setup"
+        # window) inherited the owner's NULL monitor and was never shown.
+        ./packages/dwl/patches/x11-transient-unmapped-parent.patch
       ];
     postPatch =
       (old.postPatch or "")

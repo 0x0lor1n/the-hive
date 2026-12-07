@@ -1,0 +1,14 @@
+--- a/dwl.c
++++ b/dwl.c
+@@ -1926,7 +1926,10 @@
+ 	 * we always consider floating, clients that have parent and thus
+ 	 * we set the same tags and monitor as its parent.
+ 	 * If there is no parent, apply rules */
+-	if ((p = client_get_parent(c))) {
++	/* An X11 transient's parent can be unmapped (Inno Setup's 1x1 "Setup"
++	 * owner): it has no monitor yet, and inheriting that leaves the dialog
++	 * on no monitor, never shown. */
++	if ((p = client_get_parent(c)) && p->mon) {
+ 		c->isfloating = 1;
+ 		setmon(c, p->mon, p->tags);
+ 	} else {
