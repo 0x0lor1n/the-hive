@@ -112,13 +112,13 @@ tests:
         alertname: BlackboxDown
         exp_alerts: []
 
-  # Reboot: ping gone 6 min, jellyfin back 3 min after ping. No ServiceDown
+  # Reboot: ping gone 6 min, radarr back 3 min after ping. No ServiceDown
   # at any point, though its probe failed for 9 min straight.
   - interval: 1m
     input_series:
       - series: 'probe_success{job="icmp-lan",host="imladris"}'
         values: '1 0x5 1x30'
-      - series: 'probe_success{job="http-services",tier="main",service="jellyfin",host="imladris",url="u"}'
+      - series: 'probe_success{job="http-services",tier="main",service="radarr",host="imladris",url="u"}'
         values: '1 0x8 1x27'
       - series: 'up{job="node-imladris",host="imladris"}'
         values: '1 0x6 1x29'
@@ -147,7 +147,7 @@ tests:
         values: '1 0x25 1x14'
       - series: 'up{job="zfs-imladris",host="imladris"}'
         values: '1 0x25 1x14'
-      - series: 'probe_success{job="http-services",tier="main",service="jellyfin",host="imladris",url="u"}'
+      - series: 'probe_success{job="http-services",tier="main",service="radarr",host="imladris",url="u"}'
         values: '1 0x27 1x12'
     alert_rule_test:
       - eval_time: 5m

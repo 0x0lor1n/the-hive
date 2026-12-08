@@ -24,73 +24,13 @@
     prowlarr = 9696;
     radarr = 7878;
     sonarr = 8989;
-    jellyfin = 8096;
   };
-  jellyfinDiscovery = 7359;
   # Kodi matches a source path to the longest exported prefix (libnfs export
   # list), so nfs://…/tank/media/anime/ resolves through this one export.
   nfsExports = [library];
   nfsMountdPort = 4002;
   # Kodi's libnfs mounts NFSv3: portmapper and mountd too, not only nfsd.
   nfsPorts = [111 2049 nfsMountdPort];
-  # i5-6600T (Gen9): no 10-bit/vp9/av1 HW decode; tone-mapping needs OpenCL,
-  # which broke playback with "Unable to find a valid media source".
-  jellyfinEncodingXml = pkgs.writeText "jellyfin-encoding.xml" ''
-    <?xml version="1.0" encoding="utf-8"?>
-    <EncodingOptions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-      <EncodingThreadCount>-1</EncodingThreadCount>
-      <EnableFallbackFont>false</EnableFallbackFont>
-      <EnableAudioVbr>false</EnableAudioVbr>
-      <DownMixAudioBoost>2</DownMixAudioBoost>
-      <DownMixStereoAlgorithm>None</DownMixStereoAlgorithm>
-      <MaxMuxingQueueSize>2048</MaxMuxingQueueSize>
-      <EnableThrottling>false</EnableThrottling>
-      <ThrottleDelaySeconds>180</ThrottleDelaySeconds>
-      <EnableSegmentDeletion>false</EnableSegmentDeletion>
-      <SegmentKeepSeconds>720</SegmentKeepSeconds>
-      <HardwareAccelerationType>vaapi</HardwareAccelerationType>
-      <VaapiDevice>/dev/dri/renderD128</VaapiDevice>
-      <QsvDevice />
-      <EnableTonemapping>false</EnableTonemapping>
-      <EnableVppTonemapping>false</EnableVppTonemapping>
-      <EnableVideoToolboxTonemapping>false</EnableVideoToolboxTonemapping>
-      <TonemappingAlgorithm>bt2390</TonemappingAlgorithm>
-      <TonemappingMode>auto</TonemappingMode>
-      <TonemappingRange>auto</TonemappingRange>
-      <TonemappingDesat>0</TonemappingDesat>
-      <TonemappingPeak>100</TonemappingPeak>
-      <TonemappingParam>0</TonemappingParam>
-      <VppTonemappingBrightness>16</VppTonemappingBrightness>
-      <VppTonemappingContrast>1</VppTonemappingContrast>
-      <H264Crf>23</H264Crf>
-      <H265Crf>28</H265Crf>
-      <EncoderPreset xsi:nil="true" />
-      <DeinterlaceDoubleRate>false</DeinterlaceDoubleRate>
-      <DeinterlaceMethod>yadif</DeinterlaceMethod>
-      <EnableDecodingColorDepth10Hevc>false</EnableDecodingColorDepth10Hevc>
-      <EnableDecodingColorDepth10Vp9>false</EnableDecodingColorDepth10Vp9>
-      <EnableDecodingColorDepth10HevcRext>false</EnableDecodingColorDepth10HevcRext>
-      <EnableDecodingColorDepth12HevcRext>false</EnableDecodingColorDepth12HevcRext>
-      <EnableEnhancedNvdecDecoder>false</EnableEnhancedNvdecDecoder>
-      <PreferSystemNativeHwDecoder>true</PreferSystemNativeHwDecoder>
-      <EnableIntelLowPowerH264HwEncoder>false</EnableIntelLowPowerH264HwEncoder>
-      <EnableIntelLowPowerHevcHwEncoder>false</EnableIntelLowPowerHevcHwEncoder>
-      <EnableHardwareEncoding>true</EnableHardwareEncoding>
-      <AllowHevcEncoding>false</AllowHevcEncoding>
-      <AllowAv1Encoding>false</AllowAv1Encoding>
-      <EnableSubtitleExtraction>true</EnableSubtitleExtraction>
-      <HardwareDecodingCodecs>
-        <string>h264</string>
-        <string>hevc</string>
-        <string>mpeg2video</string>
-        <string>vc1</string>
-        <string>vp8</string>
-      </HardwareDecodingCodecs>
-      <AllowOnDemandMetadataBasedKeyframeExtractionForExtensions>
-        <string>mkv</string>
-      </AllowOnDemandMetadataBasedKeyframeExtractionForExtensions>
-    </EncodingOptions>
-  '';
   svcs = builtins.attrNames webPorts;
   lanRule = port: "iptables -A nixos-fw -p tcp -s ${lan} --dport ${toString port} -j nixos-fw-accept";
   lanUnrule = port: "iptables -D nixos-fw -p tcp -s ${lan} --dport ${toString port} -j nixos-fw-accept || true";
@@ -143,7 +83,7 @@
   prowlarr = pkgs.prowlarr.overrideAttrs (old: {
     patches = (old.patches or []) ++ [./media-download/prowlarr-rutracker-anime.patch];
   });
-  mediaKeys = ["rutracker" "kinozal" "jellyfin-admin" "jellyfin-tv"];
+  mediaKeys = ["rutracker" "kinozal"];
   mediaConfigure = pkgs.writeShellScriptBin "media-configure" ''
     export TRASH="''${TRASH:-${inputs.trash-guides}/docs/json}" LAN_IP="''${LAN_IP:-${lanIp}}"
     # By hand (no systemd credentials): run inside the unit's sandbox instead,
@@ -295,30 +235,6 @@ in {
     serviceConfig.UMask = lib.mkForce "0002";
   };
 
-  services.jellyfin = {
-    enable = true;
-    group = "media";
-    openFirewall = false;
-  };
-  systemd.services.jellyfin = {
-    unitConfig.RequiresMountsFor = ["/var/lib/jellyfin" library];
-    serviceConfig = {
-      StateDirectory = "jellyfin";
-      StateDirectoryMode = "0750";
-      UMask = lib.mkForce "0002";
-    };
-    # Overwrites Dashboard -> Transcoding edits on every start.
-    preStart = ''
-      install -m 0640 ${jellyfinEncodingXml} /var/lib/jellyfin/config/encoding.xml
-    '';
-  };
-  # VAAPI, not QSV: jellyfin-ffmpeg's libvpl runtime is Gen12+ only.
-  hardware.graphics = {
-    enable = true;
-    extraPackages = with pkgs; [intel-media-driver intel-compute-runtime];
-  };
-  users.users.jellyfin.extraGroups = ["render" "video"];
-
   # insecure: Android clients connect from unprivileged ports.
   services.nfs.server = {
     enable = true;
@@ -334,8 +250,8 @@ in {
   systemd.services.media-configure = {
     description = "media stack in-app settings (idempotent)";
     wantedBy = ["multi-user.target"];
-    after = ["qbittorrent.service" "prowlarr.service" "radarr.service" "sonarr.service" "jellyfin.service" "flaresolverr.service" "anilibria-torznab.service"];
-    wants = ["qbittorrent.service" "prowlarr.service" "radarr.service" "sonarr.service" "jellyfin.service" "anilibria-torznab.service"];
+    after = ["qbittorrent.service" "prowlarr.service" "radarr.service" "sonarr.service" "flaresolverr.service" "anilibria-torznab.service"];
+    wants = ["qbittorrent.service" "prowlarr.service" "radarr.service" "sonarr.service" "anilibria-torznab.service"];
     restartTriggers = [mediaConfigure inputs.trash-guides.outPath];
     environment = {
       TRASH = "${inputs.trash-guides}/docs/json";
@@ -408,10 +324,10 @@ in {
     extraCommands =
       lib.concatMapStringsSep "\n" lanRule (builtins.attrValues webPorts ++ nfsPorts)
       + "\n"
-      + lib.concatMapStringsSep "\n" lanRuleUdp ([jellyfinDiscovery] ++ nfsPorts);
+      + lib.concatMapStringsSep "\n" lanRuleUdp nfsPorts;
     extraStopCommands =
       lib.concatMapStringsSep "\n" lanUnrule (builtins.attrValues webPorts ++ nfsPorts)
       + "\n"
-      + lib.concatMapStringsSep "\n" lanUnruleUdp ([jellyfinDiscovery] ++ nfsPorts);
+      + lib.concatMapStringsSep "\n" lanUnruleUdp nfsPorts;
   };
 }

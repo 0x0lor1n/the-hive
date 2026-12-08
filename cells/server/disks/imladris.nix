@@ -138,7 +138,7 @@ in
         "archive/games" = legacy "/tank/archive/games";
         "archive/backups" = legacy "/tank/archive/backups";
         "archive/archive" = legacy "/tank/archive/archive";
-        # Replaceable media; Jellyfin/Navidrome. Short snapshot retention,
+        # Replaceable media for Kodi. Short snapshot retention,
         # not sent to the warm backup.
         media = container;
         "media/library" =

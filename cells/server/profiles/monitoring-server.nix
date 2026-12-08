@@ -33,7 +33,6 @@
   # anilibria-torznab listen on imladris loopback only: their status comes
   # from node_exporter's systemd collector, not from here.
   httpServices = {
-    jellyfin = "http://${imladris}:8096/health";
     torrserver = "http://${imladris}:8090/";
     qbittorrent = "http://${imladris}:8080/";
     prowlarr = "http://${imladris}:9696/";

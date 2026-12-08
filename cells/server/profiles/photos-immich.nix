@@ -66,6 +66,10 @@ in {
     };
   };
   users.users.immich.extraGroups = ["render" "video"];
+  hardware.graphics = {
+    enable = true;
+    extraPackages = [pkgs.intel-media-driver];
+  };
 
   systemd.services = {
     immich-server = {

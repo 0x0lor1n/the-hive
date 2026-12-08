@@ -101,7 +101,7 @@ groups:
 
   - name: services
     rules:
-      # Same `unless` as ExporterDown: jellyfin takes a minute after boot.
+      # Same `unless` as ExporterDown: a service takes a minute after boot.
       - alert: ServiceDown
         expr: |
           probe_success{job="http-services",tier="main"} == 0

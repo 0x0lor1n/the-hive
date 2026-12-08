@@ -551,7 +551,7 @@ def hive():
             (bps(port_ts.format(d="receive", dev="ygg0")), "download"),
             (bps(port_ts.format(d="transmit", dev="ygg0")), "upload"),
         ), unit="bps", min_=0,
-           description="Overlay traffic: Jellyfin relay, Grafana and ntfy for remote "
+           description="Overlay traffic: Immich, Grafana and ntfy for remote "
                        "devices (a remote stream shows as upload). Rides on the Salt "
                        "link, so it is also counted there."),
         ts("minas-tirith -> imladris (enp1s0f1, 10G DAC)", 12, 8, targets(
@@ -946,7 +946,6 @@ def city():
         ("radarr", "display_a", 4, zi + 4, "RADARR"),
         ("sonarr", "display_a", -4, zi + 4, "SONARR"),
         ("torrserver", "led_facade", -8, zi + 4, None),
-        ("jellyfin", "pyramid", 5, zi, None),
         ("prowlarr", "display_a", -5, zi, "PROWLARR"),
         ("hot-fast", "farm_silo", 4, zi - 4, None),
         ("hot-slow", "farm_silo", 0, zi - 4, None),
@@ -968,7 +967,6 @@ def city():
         "asus-ap": ("Wi-Fi AP", "1G · ETH2"),
         "prometheus": ("metrics", "fill = TSDB volume used %"),
         "vontar": ("Vontar X5 · TV box", "1G · ETH1"),
-        "jellyfin": ("media server", "via ygg proxy on minas-tirith"),
         "torrserver": ("streaming", None),
         "qbittorrent": ("downloads", None),
         "hot-slow": ("HDD pool tank", "fill = allocated %"),

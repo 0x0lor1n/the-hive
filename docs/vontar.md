@@ -61,29 +61,10 @@ adb shell chmod 755 /data/local/tmp/iperf3 /data/adb/service.d/iperf3.sh
 adb reboot
 ```
 
-## Jellyfin
-
-```bash
-adb install -r jellyfin-androidtv-v0.19.x-libre.apk   # from GitHub releases
-adb shell monkey -p org.jellyfin.androidtv 1
-```
-
-In the app: server `http://192.168.10.10:8096`, user `tv`. Two settings
-differ from the defaults:
-
-| Setting | Value | Why |
-| --- | --- | --- |
-| Max bitrate | 200 Mbit/s | UHD remuxes peak above 100 |
-| External player | on | Video opens in Kodi |
-
-The server never transcodes video for `tv`
-(`cells/server/profiles/media-download/configure.py`): the i5-6600T cannot
-re-encode 4K HDR in real time. A file plays as it is or not at all.
-
 ## Kodi
 
-Kodi 21.3 is the player for Jellyfin and for TorrServe. It has no sources
-and no extra add-ons.
+Kodi 21.3 plays the library over NFS and is TorrServe's player. No extra
+add-ons.
 
 | Setting | Value | Why |
 | --- | --- | --- |

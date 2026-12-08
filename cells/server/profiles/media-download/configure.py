@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """media-configure: push the media stack's in-app settings (what the *arr,
-Prowlarr, qbittorrent and Jellyfin keep in their own SQLite/XML) from the
+Prowlarr and qbittorrent keep in their own SQLite/XML) from the
 NixOS config. Idempotent: every resource is matched by name and PUT in place.
 
 Runs as a systemd oneshot on imladris (media-download.nix) after the services
@@ -11,8 +11,8 @@ host's LAN address (its auth bypass is a subnet whitelist).
 Environment:
   TRASH                  TRaSH-Guides docs/json (CFs + quality profiles)
   LAN_IP                 this host's LAN address (qbittorrent auth bypass)
-  CREDENTIALS_DIRECTORY  systemd LoadCredential: rutracker, kinozal,
-                         jellyfin-admin, jellyfin-tv (KEY=VALUE lines)
+  CREDENTIALS_DIRECTORY  systemd LoadCredential: rutracker, kinozal
+                         (KEY=VALUE lines)
 """
 import glob
 import json
@@ -27,7 +27,7 @@ from typing import Any
 
 TRASH = os.environ.get("TRASH", "/tmp/trash/docs/json")
 LAN_IP = os.environ.get("LAN_IP", "192.168.10.10")
-PORTS = {"prowlarr": 9696, "anilibria": 9697, "radarr": 7878, "sonarr": 8989, "jellyfin": 8096, "qbittorrent": 8080}
+PORTS = {"prowlarr": 9696, "anilibria": 9697, "radarr": 7878, "sonarr": 8989, "qbittorrent": 8080}
 FLARESOLVERR = "http://127.0.0.1:8191"
 LIBRARY = {"series": "/tank/media/series", "films": "/tank/media/films", "anime": "/tank/media/anime"}
 TORRENTS = "/tank/media/torrents"
@@ -37,6 +37,8 @@ CATEGORIES = ("films", "series", "anime", "games", "radarr", "sonarr")
 RETIRED_CATEGORIES = ("movies", "tv", "music")
 # Lidarr is switched off (music parked in tank/archive); its state dir stays.
 RETIRED_APPS = ("Lidarr",)
+# Jellyfin is gone; its *arr hook would fail on every import.
+RETIRED_NOTIFICATIONS = ("MediaBrowser",)
 READY_TIMEOUT = 300
 
 
@@ -368,18 +370,6 @@ def trash_profiles(app):
 
 
 # ---- per-app configuration --------------------------------------------------
-def jellyfin_notification(app, jf_key, flags):
-    # No jellyfin-admin credential (reboot wiped /run/credstore): no key to
-    # push, and the *arr reject an empty one. Keep whatever is already set.
-    if not jf_key:
-        log("  -- no jellyfin api key: notification skipped")
-        return
-    app.upsert("notification", "Jellyfin", lambda s: s["implementation"] == "MediaBrowser",
-               {"host": "127.0.0.1", "port": PORTS["jellyfin"], "useSsl": False, "apiKey": jf_key,
-                "notify": False, "updateLibrary": True},
-               {f: True for f in flags})
-
-
 def qbit_client(app, category_field, category):
     app.upsert("downloadclient", "qBittorrent", lambda s: s["implementation"] == "QBittorrent",
                {"host": LAN_IP, "port": PORTS["qbittorrent"], "useSsl": False, "username": "", "password": "",
@@ -387,7 +377,14 @@ def qbit_client(app, category_field, category):
                {"enable": True, "priority": 1, "removeCompletedDownloads": False, "removeFailedDownloads": True})
 
 
-def configure_sonarr(jf_key):
+def drop_retired_notifications(app):
+    for n in app("GET", "/notification"):
+        if n["implementation"] in RETIRED_NOTIFICATIONS:
+            app("DELETE", f"/notification/{n['id']}")
+            log(f"  - notification {n['name']}")
+
+
+def configure_sonarr():
     log("== sonarr")
     s = Arr("sonarr", "v3")
     s.root_folder(LIBRARY["series"])
@@ -400,8 +397,7 @@ def configure_sonarr(jf_key):
                                         "extraFileExtensions": "srt", "enableMediaInfo": True,
                                         "downloadPropersAndRepacks": "preferAndUpgrade"})
     s.patch("/config/naming", {"renameEpisodes": False})
-    jellyfin_notification(s, jf_key, ["onDownload", "onUpgrade", "onRename", "onSeriesDelete",
-                                      "onEpisodeFileDelete"])
+    drop_retired_notifications(s)
     s.tag("anime")
     trash_profiles(s)
     # Everything is fetched as season packs. Series type "anime" exists for
@@ -416,7 +412,7 @@ def configure_sonarr(jf_key):
     return s
 
 
-def configure_radarr(jf_key):
+def configure_radarr():
     log("== radarr")
     r = Arr("radarr", "v3")
     r.root_folder(LIBRARY["films"])
@@ -426,8 +422,7 @@ def configure_radarr(jf_key):
                                         "extraFileExtensions": "srt", "enableMediaInfo": True,
                                         "downloadPropersAndRepacks": "preferAndUpgrade"})
     r.patch("/config/naming", {"renameMovies": False})
-    jellyfin_notification(r, jf_key, ["onDownload", "onUpgrade", "onRename", "onMovieDelete",
-                                      "onMovieFileDelete"])
+    drop_retired_notifications(r)
     trash_profiles(r)
     return r
 
@@ -586,124 +581,6 @@ def configure_qbittorrent():
         log(f"  ~ no global share limit, no queueing, auto TMM; incomplete -> {INCOMPLETE}, save -> {TORRENTS}")
 
 
-# ---- Jellyfin ----------------------------------------------------------------
-class Jellyfin:
-    LIBS = [  # (name, type, path)
-        ("Фильмы", "movies", LIBRARY["films"]),
-        ("Сериалы", "tvshows", LIBRARY["series"]),
-        ("Аниме", "tvshows", LIBRARY["anime"]),
-    ]
-    # libraries that used to exist and must go (cartoons folded into
-    # films/series; music parked in tank/archive with Lidarr off)
-    RETIRED = ["Мультфильмы", "Музыка"]
-
-    def __init__(self):
-        self.base = f"http://127.0.0.1:{PORTS['jellyfin']}"
-        self.auth = 'MediaBrowser Client="media-configure", Device="imladris", DeviceId="media-configure", Version="1"'
-        self.token = None
-
-    def __call__(self, method, path, body=None, raw=False):
-        h = {"Authorization": self.auth + (f', Token="{self.token}"' if self.token else "")}
-        try:
-            return http(method, self.base + path, body, h, raw=raw)
-        except urllib.error.HTTPError as e:
-            log(f"  !! jellyfin {e.code} {method} {path}: {e.read().decode()[:300]}")
-            raise
-
-    def login(self, user, pw):
-        r = http("POST", f"{self.base}/Users/AuthenticateByName", {"Username": user, "Pw": pw},
-                 {"Authorization": self.auth})
-        return r["AccessToken"]
-
-
-def configure_jellyfin():
-    log("== jellyfin")
-    jf = Jellyfin()
-    # While starting up Jellyfin already answers, without the wizard flag.
-    pub = wait_for("jellyfin", lambda: (i := jf("GET", "/System/Info/Public")) and "StartupWizardCompleted" in i and i)
-    admin = credential("jellyfin-admin")
-    if not admin:
-        log("  -- no jellyfin-admin credential: wizard/libraries/users skipped")
-        return None
-    if not pub["StartupWizardCompleted"]:
-        cfg = jf("GET", "/Startup/Configuration")
-        cfg.update({"UICulture": "ru", "MetadataCountryCode": "RU", "PreferredMetadataLanguage": "ru"})
-        jf("POST", "/Startup/Configuration", cfg)
-        jf("GET", "/Startup/User")
-        jf("POST", "/Startup/User", {"Name": admin["USERNAME"], "Password": admin["PASSWORD"]})
-        jf("POST", "/Startup/RemoteAccess", {"EnableRemoteAccess": False, "EnableAutomaticPortMapping": False})
-        jf("POST", "/Startup/Complete")
-        log("  + wizard done")
-    jf.token = jf.login(admin["USERNAME"], admin["PASSWORD"])
-
-    existing = {v["Name"]: v for v in jf("GET", "/Library/VirtualFolders")}
-    for name in jf.RETIRED:
-        if name in existing:
-            q = urllib.parse.urlencode({"name": name, "refreshLibrary": "true"})
-            jf("DELETE", f"/Library/VirtualFolders?{q}", raw=True)
-            log(f"  - library {name}")
-    for name, typ, path in jf.LIBS:
-        if name in existing:
-            continue
-        opts = {"LibraryOptions": {
-            "EnableRealtimeMonitor": True, "EnablePhotos": False,
-            "PreferredMetadataLanguage": "ru", "MetadataCountryCode": "RU",
-            "SaveLocalMetadata": False, "EnableChapterImageExtraction": False,
-            "PathInfos": [{"Path": path}],
-        }}
-        q = urllib.parse.urlencode({"name": name, "collectionType": typ, "refreshLibrary": "true"})
-        jf("POST", f"/Library/VirtualFolders?{q}", opts, raw=True)
-        log(f"  + library {name} ({typ}) {path}")
-
-    sc = jf("GET", "/System/Configuration")
-    if sc.get("EnableMetrics"):
-        sc["EnableMetrics"] = False
-        jf("POST", "/System/Configuration", sc, raw=True)
-
-    # viewer account (TV box): no admin, no deletion, Russian audio/subs
-    tv = credential("jellyfin-tv")
-    if tv:
-        users = {u["Name"]: u for u in jf("GET", "/Users")}
-        if tv["USERNAME"] not in users:
-            u = jf("POST", "/Users/New", {"Name": tv["USERNAME"], "Password": tv["PASSWORD"]})
-            users[tv["USERNAME"]] = u
-            log(f"  + user {tv['USERNAME']}")
-        u = users[tv["USERNAME"]]
-        try:
-            jf.login(tv["USERNAME"], tv["PASSWORD"])
-        except urllib.error.HTTPError:
-            jf("POST", f"/Users/{u['Id']}/Password", {"NewPw": tv["PASSWORD"]}, raw=True)
-            log(f"  ~ user {tv['USERNAME']} password")
-        pol = dict(u["Policy"])
-        # No video transcoding: the i5-6600T cannot re-encode 4K HDR in real
-        # time (libx264 + tonemapx stalls every few seconds); the client plays
-        # it directly or not at all. Remux and audio transcoding stay on.
-        pol.update({"IsAdministrator": False, "EnableContentDeletion": False, "EnableRemoteAccess": True,
-                    "EnableMediaPlayback": True, "EnableAllFolders": True, "EnableAllDevices": True,
-                    "EnableVideoPlaybackTranscoding": False, "EnablePlaybackRemuxing": True,
-                    "EnableAudioPlaybackTranscoding": True})
-        if pol != u["Policy"]:
-            jf("POST", f"/Users/{u['Id']}/Policy", pol, raw=True)
-            log(f"  ~ user {tv['USERNAME']} policy")
-        conf = dict(u["Configuration"])
-        conf.update({"AudioLanguagePreference": "rus", "SubtitleLanguagePreference": "rus",
-                     "PlayDefaultAudioTrack": False, "SubtitleMode": "Smart",
-                     "RememberAudioSelections": True, "RememberSubtitleSelections": True})
-        if conf != u["Configuration"]:
-            jf("POST", f"/Users/{u['Id']}/Configuration", conf, raw=True)
-            log(f"  ~ user {tv['USERNAME']} configuration")
-
-    # API key for the *arr "Jellyfin" notification (library refresh on import)
-    keys = jf("GET", "/Auth/Keys")["Items"]
-    key = next((k["AccessToken"] for k in keys if k["AppName"] == "arr-stack"), None)
-    if not key:
-        jf("POST", "/Auth/Keys?app=arr-stack", raw=True)
-        keys = jf("GET", "/Auth/Keys")["Items"]
-        key = next(k["AccessToken"] for k in keys if k["AppName"] == "arr-stack")
-        log("  + api key arr-stack")
-    return key
-
-
 # ---- debugging helper --------------------------------------------------------
 def search(app_name, query, n=14):
     """media-configure search sonarr 'seriesId=1&seasonNumber=1' [n]:
@@ -723,11 +600,10 @@ def search(app_name, query, n=14):
 def main(argv):
     if argv[1:2] == ["search"]:
         return search(argv[2], argv[3], int(argv[4]) if len(argv) > 4 else 14)
-    jf_key = configure_jellyfin()
     configure_qbittorrent()
     apps = {
-        "sonarr": configure_sonarr(jf_key),
-        "radarr": configure_radarr(jf_key),
+        "sonarr": configure_sonarr(),
+        "radarr": configure_radarr(),
     }
     p = configure_prowlarr(apps)
     tune_sonarr_indexers(apps["sonarr"], p)

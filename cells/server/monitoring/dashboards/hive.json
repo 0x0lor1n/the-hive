@@ -1380,7 +1380,7 @@
           "sort": "desc"
         }
       },
-      "description": "Overlay traffic: Jellyfin relay, Grafana and ntfy for remote devices (a remote stream shows as upload). Rides on the Salt link, so it is also counted there.",
+      "description": "Overlay traffic: Immich, Grafana and ntfy for remote devices (a remote stream shows as upload). Rides on the Salt link, so it is also counted there.",
       "gridPos": {
         "x": 12,
         "y": 23,
