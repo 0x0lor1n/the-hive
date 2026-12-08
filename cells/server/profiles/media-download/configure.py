@@ -34,7 +34,7 @@ LIBRARY = {"series": "/tank/media/series", "films": "/tank/media/films", "music"
 TORRENTS = "/tank/media/torrents"
 INCOMPLETE = "/fast/downloads/incomplete"
 # Hand-added (private trackers, seeded forever) and *arr categories.
-SEED_CATEGORIES = ("films", "series", "games")
+SEED_CATEGORIES = ("films", "series", "anime", "games")
 ARR_CATEGORIES = ("radarr", "sonarr")
 RETIRED_CATEGORIES = ("movies", "tv")
 # qbittorrent tags; trackers whose torrents are added by hand get one each.

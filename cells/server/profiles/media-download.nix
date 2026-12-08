@@ -16,7 +16,7 @@
   # tank/media/library: seeding and library in one dataset, so imports hardlink.
   library = "/tank/media";
   torrents = "${library}/torrents";
-  torrentCategories = ["films" "series" "games" "radarr" "sonarr"];
+  torrentCategories = ["films" "series" "anime" "games" "radarr" "sonarr"];
   incomplete = "/fast/downloads";
   webPorts = {
     qbittorrent = 8080;
