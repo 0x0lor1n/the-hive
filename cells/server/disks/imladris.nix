@@ -135,7 +135,6 @@ in
           };
         # Cold data that must survive: sanoid snapshots, first into warm backup.
         archive = container;
-        "archive/projects" = legacy "/tank/archive/projects";
         "archive/games" = legacy "/tank/archive/games";
         "archive/backups" = legacy "/tank/archive/backups";
         "archive/archive" = legacy "/tank/archive/archive";
