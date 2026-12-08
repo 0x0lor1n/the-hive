@@ -142,6 +142,14 @@ in
         # Replaceable media; Jellyfin/Navidrome. Short snapshot retention,
         # not sent to the warm backup.
         media = container;
+        "media/library" =
+          legacy "/tank/media"
+          // {
+            options = {
+              mountpoint = "legacy";
+              recordsize = "1M";
+            };
+          };
         "media/anime" =
           legacy "/tank/media/anime"
           // {

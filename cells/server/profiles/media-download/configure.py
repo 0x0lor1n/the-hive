@@ -31,10 +31,12 @@ PORTS = {"prowlarr": 9696, "anilibria": 9697, "radarr": 7878, "sonarr": 8989, "l
 FLARESOLVERR = "http://127.0.0.1:8191"
 LIBRARY = {"series": "/tank/media/series", "films": "/tank/media/films", "music": "/tank/media/music",
            "anime": "/tank/media/anime"}
-DOWNLOADS = "/tank/media/downloads/complete"
+TORRENTS = "/tank/media/torrents"
 INCOMPLETE = "/fast/downloads/incomplete"
-# Hand-added torrents from private trackers; seeded indefinitely.
-GAMES = "/tank/torrents/downloads/games"
+# Hand-added (private trackers, seeded forever) and *arr categories.
+SEED_CATEGORIES = ("films", "series", "games")
+ARR_CATEGORIES = ("radarr", "sonarr")
+RETIRED_CATEGORIES = ("movies", "tv")
 # qbittorrent tags; trackers whose torrents are added by hand get one each.
 QBIT_TAGS = ["games", "tapochek"]
 READY_TIMEOUT = 300
@@ -391,7 +393,7 @@ def configure_sonarr(jf_key):
     log("== sonarr")
     s = Arr("sonarr", "v3")
     s.root_folder(LIBRARY["series"])
-    qbit_client(s, "tvCategory", "tv")
+    qbit_client(s, "tvCategory", "sonarr")
     # Imports copy between datasets (hardlinks fall back); folders 755, files
     # group-writable via the unit's UMask. No rename: Jellyfin reads the
     # release names fine and RU groups' names carry the dub info.
@@ -420,7 +422,7 @@ def configure_radarr(jf_key):
     log("== radarr")
     r = Arr("radarr", "v3")
     r.root_folder(LIBRARY["films"])
-    qbit_client(r, "movieCategory", "movies")
+    qbit_client(r, "movieCategory", "radarr")
     r.patch("/config/mediamanagement", {"copyUsingHardlinks": True, "chmodFolder": "755",
                                         "setPermissionsLinux": False, "importExtraFiles": False,
                                         "extraFileExtensions": "srt", "enableMediaInfo": True,
@@ -584,15 +586,16 @@ def configure_qbittorrent():
     cats = wait_for("qbittorrent", lambda: http("GET", f"{base}/torrents/categories") or {})
     # Share limits live on the category (qbit >= 5.1), not globally: the *arr
     # categories stop at ratio 0 (no seeding; the *arr import from the stopped
-    # torrent, then remove it), `games` seeds forever (private trackers).
+    # torrent, then remove it), hand-added ones seed forever (private trackers).
     # Seeding-time limits -1 = none; action Stop.
     no_seed = {"ratioLimit": 0, "seedingTimeLimit": -1, "inactiveSeedingTimeLimit": -1,
                "shareLimitsMode": "MatchAny", "shareLimitAction": "Stop"}
     seed = {**no_seed, "ratioLimit": -1}
     # All categories download via the global temp path on fast: random piece
     # writes land on NVMe, the move to tank is one sequential copy.
-    want_cats = {c: ({"savePath": f"{DOWNLOADS}/{c}"}, no_seed) for c in ("tv", "movies", "music")}
-    want_cats["games"] = ({"savePath": GAMES}, seed)
+    want_cats = {c: ({"savePath": f"{TORRENTS}/{c}"}, seed) for c in SEED_CATEGORIES}
+    # music goes with Lidarr; until then Lidarr still sends to it.
+    want_cats |= {c: ({"savePath": f"{TORRENTS}/{c}"}, no_seed) for c in ARR_CATEGORIES + ("music",)}
     for c, (paths, limits) in want_cats.items():
         cur = cats.get(c)
         same = cur is not None and cur.get("savePath") == paths["savePath"] \
@@ -606,6 +609,17 @@ def configure_qbittorrent():
         post("/torrents/editCategory" if cur else "/torrents/createCategory", {"category": c, **paths, **limits})
         log(f"  {'~' if cur else '+'} category {c} -> {paths['savePath']}, ratio {limits['ratioLimit']}")
 
+    # Removing a category uncategorises its torrents; leave a non-empty one.
+    used = {t["category"] for t in http("GET", f"{base}/torrents/info")}
+    for c in RETIRED_CATEGORIES:
+        if c not in cats or c in want_cats:
+            continue
+        if c in used:
+            log(f"  ?? category {c} still has torrents, kept")
+            continue
+        post("/torrents/removeCategories", {"categories": c})
+        log(f"  - category {c}")
+
     missing = [t for t in QBIT_TAGS if t not in http("GET", f"{base}/torrents/tags")]
     if missing:
         post("/torrents/createTags", {"tags": ",".join(missing)})
@@ -616,14 +630,15 @@ def configure_qbittorrent():
     # media-download.nix; save_path on tank is what makes qbit move them off
     # fast on completion. qbit neither checks free space on temp_path nor
     # preallocates: many UHD remuxes at once can fill the 1T quota.
+    # auto_tmm_enabled applies to new torrents only; old ones keep their path.
     want = {"max_ratio_enabled": False, "max_seeding_time_enabled": False,
             "max_inactive_seeding_time_enabled": False,
-            "temp_path_enabled": True, "temp_path": INCOMPLETE, "save_path": DOWNLOADS,
-            "queueing_enabled": False}
+            "temp_path_enabled": True, "temp_path": INCOMPLETE, "save_path": TORRENTS,
+            "auto_tmm_enabled": True, "queueing_enabled": False}
     prefs = http("GET", f"{base}/app/preferences")
     if any(prefs.get(k) != v for k, v in want.items()):
         post("/app/setPreferences", {"json": json.dumps(want)})
-        log(f"  ~ no global share limit, no queueing; incomplete -> {INCOMPLETE}, save -> {DOWNLOADS}")
+        log(f"  ~ no global share limit, no queueing, auto TMM; incomplete -> {INCOMPLETE}, save -> {TORRENTS}")
 
 
 # ---- Jellyfin ----------------------------------------------------------------

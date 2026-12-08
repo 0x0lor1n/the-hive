@@ -13,10 +13,11 @@
   lanIp = "192.168.10.10";
   mediaGid = 950;
   peerPort = 42001;
-  downloads = "/tank/media/downloads";
+  # tank/media/library: seeding and library in one dataset, so imports hardlink.
+  library = "/tank/media";
+  torrents = "${library}/torrents";
+  torrentCategories = ["films" "series" "games" "radarr" "sonarr"];
   incomplete = "/fast/downloads";
-  # Hand-added torrents (games); seeded from here, never imported.
-  torrents = "/tank/torrents";
   webPorts = {
     qbittorrent = 8080;
     prowlarr = 9696;
@@ -26,7 +27,8 @@
     jellyfin = 8096;
   };
   jellyfinDiscovery = 7359;
-  nfsExports = [downloads "/tank/media/anime"];
+  # fsid = position: append only, or clients hold stale handles.
+  nfsExports = [library "${library}/anime" "${library}/films" "${library}/series"];
   nfsMountdPort = 4002;
   # Kodi's libnfs mounts NFSv3: portmapper and mountd too, not only nfsd.
   nfsPorts = [111 2049 nfsMountdPort];
@@ -106,7 +108,7 @@
     Accepted=true
 
     [BitTorrent]
-    Session\DefaultSavePath=${downloads}/complete
+    Session\DefaultSavePath=${torrents}
     Session\TempPath=${incomplete}/incomplete
     Session\TempPathEnabled=true
 
@@ -160,16 +162,8 @@ in {
       })
     svcs)
     // {
-      ${downloads} = {
-        device = "tank/media/downloads";
-        fsType = "zfs";
-      };
       ${incomplete} = {
         device = "fast/downloads";
-        fsType = "zfs";
-      };
-      ${torrents} = {
-        device = "tank/torrents";
         fsType = "zfs";
       };
       "/tank/media/series" = {
@@ -187,18 +181,12 @@ in {
     ["z /tank/media 2775 root media -"]
     ++ map (d: "z /tank/media/${d} 2775 - media -") ["films" "series" "anime" "music"]
     ++ [
-      "z ${downloads} 2775 qbittorrent media -"
-      "d ${downloads}/complete 2775 qbittorrent media -"
       "z ${incomplete} 2775 qbittorrent media -"
       "d ${incomplete}/incomplete 2775 qbittorrent media -"
+      "d ${torrents} 2775 qbittorrent media -"
     ]
     # save paths of the qbittorrent categories set by configure.py
-    ++ map (c: "d ${downloads}/complete/${c} 2775 qbittorrent media -") ["tv" "movies" "music"]
-    ++ [
-      "z ${torrents} 2775 root media -"
-      "d ${torrents}/downloads 2775 qbittorrent media -"
-      "d ${torrents}/downloads/games 2775 qbittorrent media -"
-    ];
+    ++ map (c: "d ${torrents}/${c} 2775 qbittorrent media -") (torrentCategories ++ ["music"]);
 
   # serverConfig stays empty: it would rewrite the seeded config on every start.
   services.qbittorrent = {
@@ -209,7 +197,7 @@ in {
     torrentingPort = peerPort;
   };
   systemd.services.qbittorrent = {
-    unitConfig.RequiresMountsFor = ["/var/lib/qbittorrent" downloads incomplete torrents];
+    unitConfig.RequiresMountsFor = ["/var/lib/qbittorrent" library incomplete];
     serviceConfig = {
       # Chowns the root-owned dataset root after the mount.
       StateDirectory = "qbittorrent";
