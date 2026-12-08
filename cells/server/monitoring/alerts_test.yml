@@ -334,3 +334,22 @@ tests:
       - eval_time: 12m
         alertname: TooMany429
         exp_alerts: []
+
+  # Two unnamed torrents for 20 m -> one push; renamed at 21 m -> silent.
+  - interval: 1m
+    input_series:
+      - series: 'media_catalog_unresolved{host="imladris"}'
+        values: '2x20 0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MediaNeedsTitle
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: MediaNeedsTitle
+        exp_alerts:
+          - exp_labels: {severity: warning, host: imladris}
+            exp_annotations:
+              summary: "2 torrent(s) tagged needs-title in qBittorrent: rename to 'Title (Year)' or 'tmdb:<id>'"
+      - eval_time: 30m
+        alertname: MediaNeedsTitle
+        exp_alerts: []

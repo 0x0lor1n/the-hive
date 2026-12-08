@@ -113,6 +113,15 @@ groups:
         annotations:
           summary: "{{ $labels.service }} on {{ $labels.host }} not answering ({{ $labels.url }})"
 
+      # media-catalog.service (media-download.nix) could not name a torrent.
+      - alert: MediaNeedsTitle
+        expr: media_catalog_unresolved > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} torrent(s) tagged needs-title in qBittorrent: rename to 'Title (Year)' or 'tmdb:<id>'"
+
   - name: pools
     rules:
       # zfs_exporter has no capacity ratio; health 0 = ONLINE.

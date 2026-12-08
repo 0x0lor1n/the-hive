@@ -61,6 +61,23 @@ Prowlarr queries vs one per indexer). Cartoons are not a
 separate library any more: feature films live in `films`, episodic ones in
 `series`; the `Мультфильмы` Jellyfin library is removed by `configure.py`.
 
+## Kodi view
+
+`catalog.py` (`media-catalog.timer`, every 5 min, as `qbittorrent`) builds
+`/tank/media/kodi/{films,series,anime}/<Title (Year)>/` as hardlink trees of
+the complete torrents in those categories, with an NFO holding the TMDB URL
+(`BDMV/index.nfo` for disc folders, one `- Disc N` folder per disc). Names
+are resolved through Radarr/Sonarr lookups (read-only): `tmdb:<id>` /
+`imdb:<id>` in the torrent name, else title + year from the name, else the
+disc's `bdmt_eng.xml` title; only a single exact match counts. The rest get
+the qBittorrent tag `needs-title` and the `MediaNeedsTitle` alert; renaming
+the torrent to `Title (Year)` or `tmdb:<id>` fixes it on the next run.
+
+```bash
+media-catalog --dry-run                # resolution table, writes nothing
+journalctl -u media-catalog -o cat
+```
+
 ## Secrets
 
 Tracker logins and the two Jellyfin passwords are colmena `deployment.keys`:

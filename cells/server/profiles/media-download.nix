@@ -18,6 +18,7 @@
   torrents = "${library}/torrents";
   torrentCategories = ["films" "series" "anime" "games" "radarr" "sonarr"];
   incomplete = "/fast/downloads";
+  kodiView = "${library}/kodi";
   webPorts = {
     qbittorrent = 8080;
     prowlarr = 9696;
@@ -153,6 +154,10 @@
     fi
     exec ${pkgs.python3}/bin/python3 ${./media-download/configure.py} "$@"
   '';
+  mediaCatalog = pkgs.writeShellScriptBin "media-catalog" ''
+    export QBIT="''${QBIT:-http://${lanIp}:${toString webPorts.qbittorrent}}" MEDIA_ROOT="''${MEDIA_ROOT:-${library}}"
+    exec ${pkgs.python3}/bin/python3 ${./media-download/catalog.py} "$@"
+  '';
 in {
   fileSystems =
     lib.listToAttrs (map (s:
@@ -182,7 +187,8 @@ in {
       "d ${torrents} 2775 qbittorrent media -"
     ]
     # save paths of the qbittorrent categories set by configure.py
-    ++ map (c: "d ${torrents}/${c} 2775 qbittorrent media -") torrentCategories;
+    ++ map (c: "d ${torrents}/${c} 2775 qbittorrent media -") torrentCategories
+    ++ map (d: "d ${kodiView}/${d} 2775 qbittorrent media -") ["" "films" "series" "anime"];
 
   # serverConfig stays empty: it would rewrite the seeded config on every start.
   services.qbittorrent = {
@@ -347,7 +353,37 @@ in {
       TimeoutStartSec = "20min";
     };
   };
-  environment.systemPackages = [mediaConfigure];
+  environment.systemPackages = [mediaConfigure mediaCatalog];
+
+  # Kodi's library: hardlink trees of the seeded torrents under kodiView.
+  systemd.services.media-catalog = {
+    description = "Kodi view of the seeded collection";
+    after = ["qbittorrent.service" "radarr.service" "sonarr.service"];
+    unitConfig.RequiresMountsFor = [library];
+    serviceConfig = {
+      Type = "oneshot";
+      User = "qbittorrent";
+      Group = "media";
+      UMask = "0002";
+      StateDirectory = "media-catalog";
+      ExecStart = "${mediaCatalog}/bin/media-catalog";
+      ExecStartPost = "+${pkgs.coreutils}/bin/install -Dm644 /var/lib/media-catalog/media-catalog.prom /var/lib/node_exporter/textfile/media-catalog.prom";
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateTmp = true;
+      NoNewPrivileges = true;
+      # The whole dataset, not just kodiView: link() fails EXDEV across bind mounts.
+      ReadWritePaths = [library];
+    };
+  };
+  systemd.timers.media-catalog = {
+    wantedBy = ["timers.target"];
+    timerConfig = {
+      OnCalendar = "*:0/5";
+      OnBootSec = "5min";
+    };
+  };
+  environment.persistence."/state".directories = ["/var/lib/media-catalog"];
 
   deployment.keys = lib.listToAttrs (map (k:
     lib.nameValuePair "media-${k}" {
