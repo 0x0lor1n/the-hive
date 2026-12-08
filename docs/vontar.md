@@ -15,8 +15,9 @@ were read from the box on 2026-11-12.
 
 The address is a DHCP lease, not a static one. If it changes, change it in
 `cells/server/profiles/monitoring-probes.nix`,
-`cells/server/profiles/monitoring-server.nix` and
-`cells/server/monitoring/dashboards/build.py`.
+`cells/server/profiles/monitoring-server.nix`,
+`cells/server/monitoring/dashboards/build.py` and the `KODI` constants in
+`cells/server/profiles/media-download/{catalog,configure}.py`.
 
 ## adb
 
@@ -71,6 +72,28 @@ add-ons.
 | Audio, number of channels | 2.0 | The screen takes stereo only |
 | Audio, allow passthrough | off | Kodi decodes DTS and TrueHD itself |
 | Player, adjust display refresh rate | on start / stop | 24 fps film judders at 60 Hz |
+| Videos, default select action | Show information | A click opens the card, not playback |
+| Control, require authentication | off | catalog.py and the *arr call JSON-RPC without a password |
+| Control, allow remote control via HTTP | on, port 8080 | Same |
+
+Turn "require authentication" off before enabling HTTP control (level
+Expert), or Kodi insists on a password.
+
+Library sources, all `nfs://192.168.10.10/tank/media/…`:
+
+| Path | Content | Scraper | Fed by |
+| --- | --- | --- | --- |
+| `kodi/films` | Movies | TMDB, separate folders by title | `media-catalog` (hand-added torrents) |
+| `kodi/series`, `kodi/anime` | TV shows | TMDB TV, separate folders by title | `media-catalog` |
+| `films` | Movies | TMDB, separate folders by title | Radarr |
+| `series`, `anime` | TV shows | TMDB TV | Sonarr |
+
+Never "Local information only": the catalog's NFOs hold only the TMDB URL,
+which steers the TMDB scraper; Local-only needs a full NFO and scans nothing.
+Never add `/tank/media` itself: every film would show up two or three times.
+
+A film both in the collection and in Radarr shows as two tiles; delete it
+in Radarr and remove its torrent by hand.
 
 ## TorrServe
 
@@ -106,14 +129,13 @@ The last command prints the last good speed and its Unix time.
 
 ## Still open
 
-Three things on the box differ from this file (2026-11-12):
+Two things on the box differ from this file (2026-11-12):
 
 - **iperf3 fails.** Every probe since 2026-10-26 ends with
   `unable to create a new stream`. The router's last good result is from
   2026-10-25. Suspected cause, not tested: iperf3 needs a temp file per
   stream, Android has no `/tmp`, and `service.d` scripts start without
   `TMPDIR`. Candidate fix: `export TMPDIR=/data/local/tmp` in `iperf3.sh`.
-- **Kodi refresh rate.** "Adjust display refresh rate" is off.
 - **TorrServe server.** The app has `http://localhost:8090` selected, the
   server bundled with the app, not imladris. The imladris address is in its
   saved list. Nothing listened on 8090 on the box at the time of the check.
