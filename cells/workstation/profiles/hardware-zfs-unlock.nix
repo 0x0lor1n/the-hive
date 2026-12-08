@@ -103,7 +103,9 @@
     echo "zfs-unlock: Extending PCR 15 with device fingerprints..."
     ${lib.concatMapStrings (d: ''
         echo "zfs-unlock: Computing fingerprint for ${d.name} (bank: ${d.pcrBank})..."
-        if fingerprint=$(${zfsFingerprint.script} "${d.name}" ${d.pcrBank} 2>/dev/null); then
+        # stderr goes to the journal on purpose: it is the only record of why
+        # the fingerprint failed (and with it, why TPM unlock was skipped).
+        if fingerprint=$(${zfsFingerprint.script} "${d.name}" ${d.pcrBank}); then
           echo "zfs-unlock: PCR extend for ${d.name} (fingerprint: $fingerprint)"
           if ! ${tpm2_pcrextend} "15:${d.pcrBank}=$fingerprint" 2>&1; then
             echo "zfs-unlock: WARNING: PCR extend failed for ${d.name}"
