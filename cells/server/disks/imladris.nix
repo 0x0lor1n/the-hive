@@ -149,32 +149,6 @@ in
               recordsize = "1M";
             };
           };
-        "media/anime" =
-          legacy "/tank/media/anime"
-          // {
-            options = {
-              mountpoint = "legacy";
-              recordsize = "1M";
-            };
-          };
-        "media/films" =
-          legacy "/tank/media/films"
-          // {
-            options = {
-              mountpoint = "legacy";
-              recordsize = "1M";
-            };
-          };
-        "media/series" =
-          legacy "/tank/media/series"
-          // {
-            options = {
-              mountpoint = "legacy";
-              recordsize = "1M";
-            };
-          };
-        # media/cartoons was folded into films/series (2026-10-21): the
-        # dataset is destroyed on the host, do not recreate it.
         "media/tutorials" =
           legacy "/tank/media/tutorials"
           // {
@@ -183,7 +157,6 @@ in
               recordsize = "1M";
             };
           };
-        "media/music" = legacy "/tank/media/music";
       };
     };
   }

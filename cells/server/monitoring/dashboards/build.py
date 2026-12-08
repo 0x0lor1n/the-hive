@@ -944,7 +944,6 @@ def city():
         ("imladris", "tower_a", 0, zi, "NAS"),
         ("qbittorrent", "led_facade", 8, zi + 4, None),
         ("radarr", "display_a", 4, zi + 4, "RADARR"),
-        ("lidarr", "display_a", 0, zi + 4, "LIDARR"),
         ("sonarr", "display_a", -4, zi + 4, "SONARR"),
         ("torrserver", "led_facade", -8, zi + 4, None),
         ("jellyfin", "pyramid", 5, zi, None),

@@ -142,7 +142,7 @@ in {
       p.deploy-imladris
       # streaming torrents to the TV boxes, LAN :8090
       p.torrserver
-      # qbittorrent + Prowlarr/Radarr/Sonarr/Lidarr, web UIs LAN only
+      # qbittorrent + Prowlarr/Radarr/Sonarr, web UIs LAN only
       p.media-download
       # Immich, web UI LAN only (:2283)
       p.photos-immich

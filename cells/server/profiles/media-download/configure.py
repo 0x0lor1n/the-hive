@@ -27,16 +27,16 @@ from typing import Any
 
 TRASH = os.environ.get("TRASH", "/tmp/trash/docs/json")
 LAN_IP = os.environ.get("LAN_IP", "192.168.10.10")
-PORTS = {"prowlarr": 9696, "anilibria": 9697, "radarr": 7878, "sonarr": 8989, "lidarr": 8686, "jellyfin": 8096, "qbittorrent": 8080}
+PORTS = {"prowlarr": 9696, "anilibria": 9697, "radarr": 7878, "sonarr": 8989, "jellyfin": 8096, "qbittorrent": 8080}
 FLARESOLVERR = "http://127.0.0.1:8191"
-LIBRARY = {"series": "/tank/media/series", "films": "/tank/media/films", "music": "/tank/media/music",
-           "anime": "/tank/media/anime"}
+LIBRARY = {"series": "/tank/media/series", "films": "/tank/media/films", "anime": "/tank/media/anime"}
 TORRENTS = "/tank/media/torrents"
 INCOMPLETE = "/fast/downloads/incomplete"
-# Hand-added (private trackers, seeded forever) and *arr categories.
-SEED_CATEGORIES = ("films", "series", "anime", "games")
-ARR_CATEGORIES = ("radarr", "sonarr")
-RETIRED_CATEGORIES = ("movies", "tv")
+# Every category seeds; the user removes a torrent himself.
+CATEGORIES = ("films", "series", "anime", "games", "radarr", "sonarr")
+RETIRED_CATEGORIES = ("movies", "tv", "music")
+# Lidarr is switched off (music parked in tank/archive); its state dir stays.
+RETIRED_APPS = ("Lidarr",)
 READY_TIMEOUT = 300
 
 
@@ -88,7 +88,7 @@ def wait_for(what, probe):
         time.sleep(3)
 
 
-# ---- *arr (Sonarr/Radarr/Lidarr/Prowlarr) ---------------------------------
+# ---- *arr (Sonarr/Radarr/Prowlarr) ---------------------------------
 class Arr:
     def __init__(self, name, api):
         self.name = name
@@ -384,7 +384,7 @@ def qbit_client(app, category_field, category):
     app.upsert("downloadclient", "qBittorrent", lambda s: s["implementation"] == "QBittorrent",
                {"host": LAN_IP, "port": PORTS["qbittorrent"], "useSsl": False, "username": "", "password": "",
                 category_field: category},
-               {"enable": True, "priority": 1, "removeCompletedDownloads": True, "removeFailedDownloads": True})
+               {"enable": True, "priority": 1, "removeCompletedDownloads": False, "removeFailedDownloads": True})
 
 
 def configure_sonarr(jf_key):
@@ -392,9 +392,9 @@ def configure_sonarr(jf_key):
     s = Arr("sonarr", "v3")
     s.root_folder(LIBRARY["series"])
     qbit_client(s, "tvCategory", "sonarr")
-    # Imports copy between datasets (hardlinks fall back); folders 755, files
-    # group-writable via the unit's UMask. No rename: Jellyfin reads the
-    # release names fine and RU groups' names carry the dub info.
+    # Downloads and library share tank/media/library: imports are hardlinks,
+    # the torrent keeps seeding. Folders 755, files group-writable via the
+    # unit's UMask. No rename: RU groups' release names carry the dub info.
     s.patch("/config/mediamanagement", {"copyUsingHardlinks": True, "chmodFolder": "755",
                                         "setPermissionsLinux": False, "importExtraFiles": False,
                                         "extraFileExtensions": "srt", "enableMediaInfo": True,
@@ -430,53 +430,6 @@ def configure_radarr(jf_key):
                                       "onMovieFileDelete"])
     trash_profiles(r)
     return r
-
-
-def configure_lidarr(jf_key):
-    log("== lidarr")
-    ld = Arr("lidarr", "v1")
-    qbit_client(ld, "musicCategory", "music")
-    # quality profile: Lossless > High Quality Lossy, cutoff Lossless
-    schema = ld("GET", "/qualityprofile/schema")
-    items = schema["items"]
-    for it in items:
-        it["allowed"] = item_name(it) in ("Lossless", "High Quality Lossy")
-        for sub in it.get("items", []):
-            sub["allowed"] = it["allowed"]
-    cutoff = next(item_id(it) for it in items if item_name(it) == "Lossless")
-    prof = {"name": "FLAC > MP3-320", "upgradeAllowed": True, "cutoff": cutoff, "items": items,
-            "minFormatScore": 0, "cutoffFormatScore": 0, "formatItems": schema.get("formatItems", [])}
-    existing = {p["name"]: p for p in ld("GET", "/qualityprofile")}
-    if prof["name"] in existing:
-        prof["id"] = existing[prof["name"]]["id"]
-        ld("PUT", f"/qualityprofile/{prof['id']}", prof)
-        log(f"  = profile {prof['name']}")
-    else:
-        prof["id"] = ld("POST", "/qualityprofile", prof)["id"]
-        log(f"  + profile {prof['name']}")
-    # metadata profile 1: albums + EPs only
-    mp = ld("GET", "/metadataprofile/1")
-    for t in mp["primaryAlbumTypes"]:
-        t["allowed"] = t["albumType"]["name"] in ("Album", "EP")
-    ld("PUT", "/metadataprofile/1", mp)
-    ld.root_folder(LIBRARY["music"], defaultQualityProfileId=prof["id"], defaultMetadataProfileId=1)
-    ld.patch("/config/naming", {
-        "renameTracks": True, "replaceIllegalCharacters": True,
-        "standardTrackFormat": "{Album Title} ({Release Year})/{Artist Name} - {Album Title} - {track:00} - {Track Title}",
-        "multiDiscTrackFormat": "{Album Title} ({Release Year})/{Medium Format} {medium:00}/{Artist Name} - {Album Title} - {track:00} - {Track Title}",
-        "artistFolderFormat": "{Artist Name}"})
-    ld.patch("/config/mediamanagement", {"importExtraFiles": True, "extraFileExtensions": "jpg,jpeg,png,cue,log",
-                                         "setPermissionsLinux": True, "chmodFolder": "775",
-                                         "autoUnmonitorPreviouslyDownloadedTracks": True})
-    jellyfin_notification(ld, jf_key, ["onReleaseImport", "onUpgrade", "onRename", "onArtistDelete",
-                                       "onAlbumDelete", "onTrackRetag"])
-    # artists added before the profile existed
-    arts = ld("GET", "/artist")
-    ids = [a["id"] for a in arts if a["qualityProfileId"] != prof["id"]]
-    if ids:
-        ld("PUT", "/artist/editor", {"artistIds": ids, "qualityProfileId": prof["id"]})
-        log(f"  ~ {len(ids)} artists -> {prof['name']}")
-    return ld
 
 
 def configure_prowlarr(apps):
@@ -534,17 +487,20 @@ def configure_prowlarr(apps):
     # Apps: full sync. RuTor returns no categories, so 8000 (Other) is synced too.
     tv = [5000, 5010, 5020, 5030, 5040, 5045, 5050, 5060, 5070, 5080, 5090, 8000]
     movies = [2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060, 2070, 2080, 2090, 8000]
-    audio = [3000, 3010, 3020, 3030, 3040, 3050, 3060]
     me = f"http://127.0.0.1:{PORTS['prowlarr']}"
     # Sonarr is addOnly: Prowlarr adds new indexers but does not overwrite
     # them, so tune_sonarr_indexers() below owns the per-indexer anime flags.
     for impl, cats, level, extra in (
             ("Sonarr", tv, "addOnly", {"animeSyncCategories": [5070], "syncAnimeStandardFormatSearch": False}),
-            ("Radarr", movies, "fullSync", {}), ("Lidarr", audio, "fullSync", {})):
+            ("Radarr", movies, "fullSync", {})):
         a = apps[impl.lower()]
         p.upsert_tested("applications", impl, lambda s, i=impl: s["implementation"] == i,
                         {"prowlarrUrl": me, "baseUrl": a.base, "apiKey": a.key, "syncCategories": cats, **extra},
                         {"syncLevel": level, "enable": True})
+    for a in p("GET", "/applications"):
+        if a["implementation"] in RETIRED_APPS:
+            p("DELETE", f"/applications/{a['id']}")
+            log(f"  - application {a['name']}")
     p("POST", "/command", {"name": "ApplicationIndexerSync"})
     return p
 
@@ -582,18 +538,14 @@ def configure_qbittorrent():
         urllib.request.urlopen(urllib.request.Request(f"{base}{path}", data=form, headers=hdr))
 
     cats = wait_for("qbittorrent", lambda: http("GET", f"{base}/torrents/categories") or {})
-    # Share limits live on the category (qbit >= 5.1), not globally: the *arr
-    # categories stop at ratio 0 (no seeding; the *arr import from the stopped
-    # torrent, then remove it), hand-added ones seed forever (private trackers).
-    # Seeding-time limits -1 = none; action Stop.
-    no_seed = {"ratioLimit": 0, "seedingTimeLimit": -1, "inactiveSeedingTimeLimit": -1,
-               "shareLimitsMode": "MatchAny", "shareLimitAction": "Stop"}
-    seed = {**no_seed, "ratioLimit": -1}
+    # Share limits live on the category (qbit >= 5.1), not globally. Every
+    # category seeds forever: *arr imports are hardlinks in the same dataset,
+    # so seeding costs no space. Seeding-time limits -1 = none.
+    seed = {"ratioLimit": -1, "seedingTimeLimit": -1, "inactiveSeedingTimeLimit": -1,
+            "shareLimitsMode": "MatchAny", "shareLimitAction": "Stop"}
     # All categories download via the global temp path on fast: random piece
     # writes land on NVMe, the move to tank is one sequential copy.
-    want_cats = {c: ({"savePath": f"{TORRENTS}/{c}"}, seed) for c in SEED_CATEGORIES}
-    # music goes with Lidarr; until then Lidarr still sends to it.
-    want_cats |= {c: ({"savePath": f"{TORRENTS}/{c}"}, no_seed) for c in ARR_CATEGORIES + ("music",)}
+    want_cats = {c: ({"savePath": f"{TORRENTS}/{c}"}, seed) for c in CATEGORIES}
     for c, (paths, limits) in want_cats.items():
         cur = cats.get(c)
         same = cur is not None and cur.get("savePath") == paths["savePath"] \
@@ -640,10 +592,10 @@ class Jellyfin:
         ("Фильмы", "movies", LIBRARY["films"]),
         ("Сериалы", "tvshows", LIBRARY["series"]),
         ("Аниме", "tvshows", LIBRARY["anime"]),
-        ("Музыка", "music", LIBRARY["music"]),
     ]
-    # libraries that used to exist and must go (cartoons folded into films/series)
-    RETIRED = ["Мультфильмы"]
+    # libraries that used to exist and must go (cartoons folded into
+    # films/series; music parked in tank/archive with Lidarr off)
+    RETIRED = ["Мультфильмы", "Музыка"]
 
     def __init__(self):
         self.base = f"http://127.0.0.1:{PORTS['jellyfin']}"
@@ -776,7 +728,6 @@ def main(argv):
     apps = {
         "sonarr": configure_sonarr(jf_key),
         "radarr": configure_radarr(jf_key),
-        "lidarr": configure_lidarr(jf_key),
     }
     p = configure_prowlarr(apps)
     tune_sonarr_indexers(apps["sonarr"], p)

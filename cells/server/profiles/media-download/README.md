@@ -17,7 +17,7 @@ snapshotted hourly and copied to warm1, `fast/downloads` (qbittorrent's
 incomplete pieces) is not.
 
 ```bash
-for s in qbittorrent prowlarr radarr sonarr lidarr jellyfin; do
+for s in qbittorrent prowlarr radarr sonarr jellyfin; do
   sudo zfs create -o mountpoint=legacy fast/services/$s; done
 sudo zfs create -o mountpoint=legacy -o recordsize=1M tank/media/library
 sudo zfs create -o mountpoint=legacy -o recordsize=1M -o quota=1T fast/downloads
@@ -25,28 +25,30 @@ sudo zfs create -o mountpoint=legacy -o recordsize=1M -o quota=1T fast/downloads
 
 `tank/media/library` is mounted at `/tank/media`. Torrents seed from
 `torrents/<category>` and are never moved or removed after completion; the
-*arr libraries `films`, `series`, `anime` sit next to them, so imports can be
-hardlinks once they are directories of this dataset instead of their own.
+*arr libraries `films`, `series`, `anime` are directories of the same
+dataset, so an import is a hardlink and the torrent keeps seeding.
 
 The library is group `media` (gid 950), setgid and group-writable; tmpfiles
-fixes only the dataset roots, so a tree copied in from elsewhere needs:
+fixes only the top directories, so a tree copied in from elsewhere needs:
 
 ```bash
-cd /tank/media && sudo chgrp -R media films series anime music \
-  && sudo find films series anime music -type d -exec chmod 2775 {} + \
-  && sudo find films series anime music -type f -exec chmod 664 {} +
+cd /tank/media && sudo chgrp -R media films series anime \
+  && sudo find films series anime -type d -exec chmod 2775 {} + \
+  && sudo find films series anime -type f -exec chmod 664 {} +
 ```
+
+Music is not part of the stack: it sits in `tank/archive/backups/music`,
+Lidarr is off (its `fast/services/lidarr` state is kept).
 
 ## What it sets
 
 | app | what |
 |---|---|
-| Jellyfin | startup wizard (ru/RU), libraries Фильмы/Сериалы/Аниме/Музыка, metrics off, viewer user (no admin, no delete, RU audio+subs), `arr-stack` API key |
-| qbittorrent | no global share limit, no queueing, Automatic Torrent Management on by default; categories `films`/`series`/`anime`/`games` (added by hand) seed forever, `radarr`/`sonarr`/`music` stop at ratio 0 (no seeding); each saves to `/tank/media/torrents/<cat>`, incomplete on `/fast/downloads/incomplete` (paths/port/LAN auth bypass are the nix seed) |
-| Sonarr | root `/tank/media/series`, qBittorrent client (cat `sonarr`), no rename, 755 folders, Jellyfin notification, tag `anime`, TRaSH CFs + `WEB-1080p RU` / `Anime RU` / `Anime UHD RU`, every series forced to type `standard` |
-| Radarr | root `/tank/media/films`, client (cat `radarr`), no rename, Jellyfin notification, TRaSH CFs + `UHD Bluray + WEB RU` / `HD Bluray + WEB RU` / `Anime RU` |
-| Lidarr | root `/tank/media/music`, client (cat `music`), profile `FLAC > MP3-320` (cutoff Lossless), metadata Album+EP, track naming, 775 folders, cue/log/covers kept |
-| Prowlarr | tag `cf` + FlareSolverr proxy; indexers RuTracker.org, Kinozal (both `cf`), RuTor, Nyaa.si, Anime Tosho, AniLiberty (local `anilibria-torznab` bridge, priority 10); apps Radarr/Lidarr full sync, Sonarr add-only (per-indexer anime flags are set by `configure.py`) |
+| Jellyfin | startup wizard (ru/RU), libraries Фильмы/Сериалы/Аниме, metrics off, viewer user (no admin, no delete, RU audio+subs), `arr-stack` API key |
+| qbittorrent | no global share limit, no queueing, Automatic Torrent Management on by default; categories `films`/`series`/`anime`/`games` (added by hand) and `radarr`/`sonarr` all seed forever; each saves to `/tank/media/torrents/<cat>`, incomplete on `/fast/downloads/incomplete` (paths/port/LAN auth bypass are the nix seed) |
+| Sonarr | root `/tank/media/series`, qBittorrent client (cat `sonarr`, completed downloads not removed), hardlink imports, no rename, 755 folders, Jellyfin notification, tag `anime`, TRaSH CFs + `WEB-1080p RU` / `Anime RU` / `Anime UHD RU`, every series forced to type `standard` |
+| Radarr | root `/tank/media/films`, client (cat `radarr`, completed downloads not removed), hardlink imports, no rename, Jellyfin notification, TRaSH CFs + `UHD Bluray + WEB RU` / `HD Bluray + WEB RU` / `Anime RU` |
+| Prowlarr | tag `cf` + FlareSolverr proxy; indexers RuTracker.org, Kinozal (both `cf`), RuTor, Nyaa.si, Anime Tosho, AniLiberty (local `anilibria-torznab` bridge, priority 10); apps Radarr full sync, Sonarr add-only, Lidarr app removed (per-indexer anime flags are set by `configure.py`) |
 
 TRaSH data comes from the `trash-guides` flake input (`cells/server/flake.nix`,
 pinned by rev). Own additions: the `RU Audio` custom format (+2500, parsed
@@ -91,7 +93,3 @@ journalctl -u media-configure -o cat
 
 The client for the `tv` user. Its Jellyfin, Kodi and TorrServe settings are
 set by hand on the box: `docs/vontar.md`.
-
-## Still open
-
-- Lidarr `FLAC > MP3-320` never got a successful auto-grab verified.

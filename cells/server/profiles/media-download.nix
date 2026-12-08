@@ -23,12 +23,12 @@
     prowlarr = 9696;
     radarr = 7878;
     sonarr = 8989;
-    lidarr = 8686;
     jellyfin = 8096;
   };
   jellyfinDiscovery = 7359;
-  # fsid = position: append only, or clients hold stale handles.
-  nfsExports = [library "${library}/anime" "${library}/films" "${library}/series"];
+  # Kodi matches a source path to the longest exported prefix (libnfs export
+  # list), so nfs://…/tank/media/anime/ resolves through this one export.
+  nfsExports = [library];
   nfsMountdPort = 4002;
   # Kodi's libnfs mounts NFSv3: portmapper and mountd too, not only nfsd.
   nfsPorts = [111 2049 nfsMountdPort];
@@ -166,10 +166,6 @@ in {
         device = "fast/downloads";
         fsType = "zfs";
       };
-      "/tank/media/series" = {
-        device = "tank/media/series";
-        fsType = "zfs";
-      };
     };
 
   users.groups.media.gid = mediaGid;
@@ -179,14 +175,14 @@ in {
   # from a non-root parent into the root-owned dataset roots.
   systemd.tmpfiles.rules =
     ["z /tank/media 2775 root media -"]
-    ++ map (d: "z /tank/media/${d} 2775 - media -") ["films" "series" "anime" "music"]
+    ++ map (d: "d /tank/media/${d} 2775 - media -") ["films" "series" "anime"]
     ++ [
       "z ${incomplete} 2775 qbittorrent media -"
       "d ${incomplete}/incomplete 2775 qbittorrent media -"
       "d ${torrents} 2775 qbittorrent media -"
     ]
     # save paths of the qbittorrent categories set by configure.py
-    ++ map (c: "d ${torrents}/${c} 2775 qbittorrent media -") (torrentCategories ++ ["music"]);
+    ++ map (c: "d ${torrents}/${c} 2775 qbittorrent media -") torrentCategories;
 
   # serverConfig stays empty: it would rewrite the seeded config on every start.
   services.qbittorrent = {
@@ -278,11 +274,6 @@ in {
     group = "media";
     settings.auth = noAuth;
   };
-  services.lidarr = {
-    enable = true;
-    group = "media";
-    settings.auth = noAuth;
-  };
   # StateDirectory chowns the dataset root (Sonarr's module sets it already).
   # UMask keeps imports group-writable; the modules hard-set 0022.
   systemd.services.radarr = {
@@ -297,14 +288,6 @@ in {
     unitConfig.RequiresMountsFor = "/var/lib/sonarr";
     serviceConfig.UMask = lib.mkForce "0002";
   };
-  systemd.services.lidarr = {
-    unitConfig.RequiresMountsFor = "/var/lib/lidarr";
-    serviceConfig = {
-      StateDirectory = "lidarr";
-      StateDirectoryMode = "0750";
-      UMask = lib.mkForce "0002";
-    };
-  };
 
   services.jellyfin = {
     enable = true;
@@ -312,7 +295,7 @@ in {
     openFirewall = false;
   };
   systemd.services.jellyfin = {
-    unitConfig.RequiresMountsFor = ["/var/lib/jellyfin" "/tank/media/series"];
+    unitConfig.RequiresMountsFor = ["/var/lib/jellyfin" library];
     serviceConfig = {
       StateDirectory = "jellyfin";
       StateDirectoryMode = "0750";
@@ -345,8 +328,8 @@ in {
   systemd.services.media-configure = {
     description = "media stack in-app settings (idempotent)";
     wantedBy = ["multi-user.target"];
-    after = ["qbittorrent.service" "prowlarr.service" "radarr.service" "sonarr.service" "lidarr.service" "jellyfin.service" "flaresolverr.service" "anilibria-torznab.service"];
-    wants = ["qbittorrent.service" "prowlarr.service" "radarr.service" "sonarr.service" "lidarr.service" "jellyfin.service" "anilibria-torznab.service"];
+    after = ["qbittorrent.service" "prowlarr.service" "radarr.service" "sonarr.service" "jellyfin.service" "flaresolverr.service" "anilibria-torznab.service"];
+    wants = ["qbittorrent.service" "prowlarr.service" "radarr.service" "sonarr.service" "jellyfin.service" "anilibria-torznab.service"];
     restartTriggers = [mediaConfigure inputs.trash-guides.outPath];
     environment = {
       TRASH = "${inputs.trash-guides}/docs/json";
