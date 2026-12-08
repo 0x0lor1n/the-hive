@@ -402,12 +402,15 @@ def configure_sonarr():
     qbit_client(s, "tvCategory", "sonarr")
     # Downloads and library share tank/media/library: imports are hardlinks,
     # the torrent keeps seeding. Folders 755, files group-writable via the
-    # unit's UMask. No rename: RU groups' release names carry the dub info.
+    # unit's UMask. Kodi needs SxxEyy in the file name; the release's own
+    # file name stays in brackets for the dub info.
     s.patch("/config/mediamanagement", {"copyUsingHardlinks": True, "chmodFolder": "755",
                                         "setPermissionsLinux": False, "importExtraFiles": False,
                                         "extraFileExtensions": "srt", "enableMediaInfo": True,
                                         "downloadPropersAndRepacks": "preferAndUpgrade"})
-    s.patch("/config/naming", {"renameEpisodes": False})
+    episode = "{Series Title} - S{season:00}E{episode:00} - {Episode Title} [{Original Filename}]"
+    s.patch("/config/naming", {"renameEpisodes": True, "standardEpisodeFormat": episode,
+                               "animeEpisodeFormat": episode})
     drop_retired_notifications(s)
     kodi_notification(s, ["onDownload", "onUpgrade", "onRename", "onSeriesDelete", "onEpisodeFileDelete"])
     s.tag("anime")
