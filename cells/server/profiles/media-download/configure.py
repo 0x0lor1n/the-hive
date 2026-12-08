@@ -408,7 +408,7 @@ def configure_sonarr():
                                         "setPermissionsLinux": False, "importExtraFiles": False,
                                         "extraFileExtensions": "srt", "enableMediaInfo": True,
                                         "downloadPropersAndRepacks": "preferAndUpgrade"})
-    episode = "{Series Title} - S{season:00}E{episode:00} - {Episode Title} [{Original Filename}]"
+    episode = "{Series Title} - S{season:00}E{episode:00} - {Episode Title}{ [Original Filename]}"
     s.patch("/config/naming", {"renameEpisodes": True, "standardEpisodeFormat": episode,
                                "animeEpisodeFormat": episode})
     drop_retired_notifications(s)
