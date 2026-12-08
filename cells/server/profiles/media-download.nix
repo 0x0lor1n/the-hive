@@ -26,6 +26,10 @@
     jellyfin = 8096;
   };
   jellyfinDiscovery = 7359;
+  nfsExports = [downloads "/tank/media/anime"];
+  nfsMountdPort = 4002;
+  # Kodi's libnfs mounts NFSv3: portmapper and mountd too, not only nfsd.
+  nfsPorts = [111 2049 nfsMountdPort];
   # i5-6600T (Gen9): no 10-bit/vp9/av1 HW decode; tone-mapping needs OpenCL,
   # which broke playback with "Unable to find a valid media source".
   jellyfinEncodingXml = pkgs.writeText "jellyfin-encoding.xml" ''
@@ -338,6 +342,18 @@ in {
   };
   users.users.jellyfin.extraGroups = ["render" "video"];
 
+  # insecure: Android clients connect from unprivileged ports.
+  services.nfs.server = {
+    enable = true;
+    mountdPort = nfsMountdPort;
+    exports =
+      lib.concatImapStrings (i: path: ''
+        ${path} ${lan}(ro,all_squash,insecure,no_subtree_check,fsid=${toString i})
+      '')
+      nfsExports;
+  };
+  systemd.services.nfs-server.unitConfig.RequiresMountsFor = nfsExports;
+
   systemd.services.media-configure = {
     description = "media stack in-app settings (idempotent)";
     wantedBy = ["multi-user.target"];
@@ -383,12 +399,12 @@ in {
     allowedTCPPorts = [peerPort];
     allowedUDPPorts = [peerPort];
     extraCommands =
-      lib.concatMapStringsSep "\n" lanRule (builtins.attrValues webPorts)
+      lib.concatMapStringsSep "\n" lanRule (builtins.attrValues webPorts ++ nfsPorts)
       + "\n"
-      + lanRuleUdp jellyfinDiscovery;
+      + lib.concatMapStringsSep "\n" lanRuleUdp ([jellyfinDiscovery] ++ nfsPorts);
     extraStopCommands =
-      lib.concatMapStringsSep "\n" lanUnrule (builtins.attrValues webPorts)
+      lib.concatMapStringsSep "\n" lanUnrule (builtins.attrValues webPorts ++ nfsPorts)
       + "\n"
-      + lanUnruleUdp jellyfinDiscovery;
+      + lib.concatMapStringsSep "\n" lanUnruleUdp ([jellyfinDiscovery] ++ nfsPorts);
   };
 }
