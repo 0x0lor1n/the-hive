@@ -37,8 +37,6 @@ INCOMPLETE = "/fast/downloads/incomplete"
 SEED_CATEGORIES = ("films", "series", "anime", "games")
 ARR_CATEGORIES = ("radarr", "sonarr")
 RETIRED_CATEGORIES = ("movies", "tv")
-# qbittorrent tags; trackers whose torrents are added by hand get one each.
-QBIT_TAGS = ["games", "tapochek"]
 READY_TIMEOUT = 300
 
 
@@ -619,11 +617,6 @@ def configure_qbittorrent():
             continue
         post("/torrents/removeCategories", {"categories": c})
         log(f"  - category {c}")
-
-    missing = [t for t in QBIT_TAGS if t not in http("GET", f"{base}/torrents/tags")]
-    if missing:
-        post("/torrents/createTags", {"tags": ",".join(missing)})
-        log(f"  + tags {missing}")
 
     # No global share limit (the categories carry it); queueing off, every
     # torrent runs. Incomplete files live on fast (NVMe), see
