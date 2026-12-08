@@ -29,6 +29,8 @@ TRASH = os.environ.get("TRASH", "/tmp/trash/docs/json")
 LAN_IP = os.environ.get("LAN_IP", "192.168.10.10")
 PORTS = {"prowlarr": 9696, "anilibria": 9697, "radarr": 7878, "sonarr": 8989, "qbittorrent": 8080}
 FLARESOLVERR = "http://127.0.0.1:8191"
+# Vontar X5 (DHCP lease), JSON-RPC without auth.
+KODI = ("192.168.10.103", 8080)
 LIBRARY = {"series": "/tank/media/series", "films": "/tank/media/films", "anime": "/tank/media/anime"}
 TORRENTS = "/tank/media/torrents"
 INCOMPLETE = "/fast/downloads/incomplete"
@@ -384,6 +386,15 @@ def drop_retired_notifications(app):
             log(f"  - notification {n['name']}")
 
 
+def kodi_notification(app, flags):
+    # Library scan after each import; tested-save tolerates the box being off.
+    app.upsert_tested("notification", "Kodi", lambda s: s["implementation"] == "Xbmc",
+                      {"host": KODI[0], "port": KODI[1], "useSsl": False, "urlBase": "/jsonrpc",
+                       "username": "", "password": "", "notify": False,
+                       "updateLibrary": True, "cleanLibrary": True, "alwaysUpdate": True},
+                      {f: True for f in flags})
+
+
 def configure_sonarr():
     log("== sonarr")
     s = Arr("sonarr", "v3")
@@ -398,6 +409,7 @@ def configure_sonarr():
                                         "downloadPropersAndRepacks": "preferAndUpgrade"})
     s.patch("/config/naming", {"renameEpisodes": False})
     drop_retired_notifications(s)
+    kodi_notification(s, ["onDownload", "onUpgrade", "onRename", "onSeriesDelete", "onEpisodeFileDelete"])
     s.tag("anime")
     trash_profiles(s)
     # Everything is fetched as season packs. Series type "anime" exists for
@@ -423,6 +435,7 @@ def configure_radarr():
                                         "downloadPropersAndRepacks": "preferAndUpgrade"})
     r.patch("/config/naming", {"renameMovies": False})
     drop_retired_notifications(r)
+    kodi_notification(r, ["onDownload", "onUpgrade", "onRename", "onMovieDelete", "onMovieFileDelete"])
     trash_profiles(r)
     return r
 
