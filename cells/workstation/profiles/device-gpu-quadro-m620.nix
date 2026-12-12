@@ -16,7 +16,8 @@
   boot.kernelModules = ["nvidia" "nvidia_modeset" "nvidia_drm"];
   hardware.nvidia = {
     # Follows boot.kernelPackages, so specialisation.safe gets its own build.
-    package = config.boot.kernelPackages.nvidiaPackages.legacy_580;
+    # Userspace from host pkgs: nyx's set has an uncached openssl whose afalg test fails.
+    package = config.boot.kernelPackages.nvidiaPackages.legacy_580.override {inherit pkgs;};
     open = false; # open modules are Turing+
     nvidiaSettings = false; # X11 GUI, nothing to drive here
     prime = {
