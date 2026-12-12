@@ -301,19 +301,14 @@ in {
   };
   environment.persistence."/state".directories = ["/var/lib/media-catalog"];
 
-  deployment.keys = lib.listToAttrs (map (k:
+  # Prowlarr keeps these logins in its own database anyway; agenix only spares
+  # a PIN per deploy and restores them after a reboot.
+  age.secrets = lib.listToAttrs (map (k:
     lib.nameValuePair "media-${k}" {
-      keyCommand = [
-        "bash"
-        "-c"
-        ''exec rage -d -i "${inputs.self}/secrets/$(uname -n)-nix-rage.pub" "$0"''
-        "${inputs.self}/secrets/imladris/${k}.age"
-      ];
-      destDir = "/run/credstore";
-      user = "root";
-      group = "root";
-      permissions = "0400";
-      uploadAt = "pre-activation";
+      rekeyFile = "${inputs.self.outPath}/secrets/imladris/${k}.age";
+      path = "/run/credstore/media-${k}";
+      # A real file, not a link into /run/agenix: what ImportCredential gets.
+      symlink = false;
     })
   mediaKeys);
 

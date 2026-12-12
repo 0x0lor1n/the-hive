@@ -79,12 +79,12 @@ journalctl -u media-catalog -o cat
 
 ## Secrets
 
-Tracker logins are colmena `deployment.keys`:
+Tracker logins are agenix-rekey secrets:
 `secrets/imladris/{rutracker,kinozal}.age`, each a
 `USERNAME=…\nPASSWORD=…` file encrypted to the workstation TPM identities and
-the recovery key (same recipients as agenix). They land in `/run/credstore`
-at deploy time and reach the oneshot via `ImportCredential`; a missing file
-just skips that indexer.
+the recovery key. `agenix rekey -a` re-encrypts them to imladris's host key;
+imladris decrypts them into `/run/credstore` at activation, and they reach the
+oneshot via `ImportCredential`; a missing file just skips that indexer.
 
 ```bash
 # create / rotate; recipients = both TPM pubkeys + recovery, the age1… strings
