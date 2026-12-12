@@ -120,6 +120,7 @@ in {
         p.monitoring-probes
         # phone -> Immich on imladris over ygg0 (TCP relay, :2283)
         p.ygg-relay
+        common.bramble.router
         p.deploy-minas-tirith
       ];
   };
@@ -147,6 +148,8 @@ in {
       p.media-download
       # Immich, web UI LAN only (:2283)
       p.photos-immich
+      # Bramble relay :7400 + mailbox :7401, LAN only
+      common.bramble.server
     ];
   };
 }
