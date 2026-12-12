@@ -133,6 +133,7 @@ in {
       ws.storage-zfs-rollback
       p.layer-users-admin
       p.layer-server-hardening
+      p.secrets-agenix
       p.platform-imladris
       p.net-imladris
       p.storage-fast

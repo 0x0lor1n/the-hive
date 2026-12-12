@@ -9,6 +9,6 @@ inputs.agenix-rekey.configure {
   userFlake = inputs.self;
   nixosConfigurations =
     inputs.cells.workstation.nixosConfigurations
-    // {inherit (inputs.cells.server.nixosConfigurations) minas-tirith;};
+    // {inherit (inputs.cells.server.nixosConfigurations) minas-tirith imladris;};
   systems = [system];
 }
