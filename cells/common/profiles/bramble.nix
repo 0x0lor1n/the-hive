@@ -171,7 +171,7 @@ in {
           StateDirectoryMode = "0700";
           RuntimeDirectory = "bramble-client";
           LoadCredential = "password:${config.age.secrets.bramble-master-password.path}";
-          ExecStart = "${pkgs.dbus}/bin/dbus-run-session -- ${clientSession}";
+          ExecStart = "${pkgs.dbus}/bin/dbus-run-session --dbus-daemon=${pkgs.dbus}/bin/dbus-daemon -- ${clientSession}";
           ExecStartPost = "+${clientUnlocked}";
           Restart = "on-failure";
           RestartSec = 30;
