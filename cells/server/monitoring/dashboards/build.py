@@ -569,11 +569,11 @@ def hive():
 
     # The probe url is the health endpoint; the link opens the app root, the
     # LAN column shows host:port. Off-LAN, the router relays Immich and
-    # serves Grafana/ntfy on ygg0 (ygg-relay.nix, monitoring-server.nix);
-    # the address stays out of this public repo.
-    ygg_services = "immich|grafana|ntfy"
+    # Bramble and serves Grafana/ntfy on ygg0 (ygg-relay.nix, bramble.nix,
+    # monitoring-server.nix); the address stays out of this public repo.
+    ygg_services = "immich|bramble-relay|bramble-mailbox|grafana|ntfy"
     # label_replace writes only where the source regex matches: "Yggdrasil"
-    # for those three, then "-" wherever `other` is still empty.
+    # for those, then "-" wherever `other` is still empty.
     svc_expr = ('label_replace(label_replace(label_replace(label_replace('
                 'probe_success{job="http-services",tier="main"}, '
                 '"link", "$1", "url", "(https?://[^/]+).*"), '
