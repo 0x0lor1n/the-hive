@@ -1,5 +1,24 @@
 {
   "nodes": {
+    "bramble": {
+      "inputs": {
+        "nixpkgs": "nixpkgs"
+      },
+      "locked": {
+        "lastModified": 1797073254,
+        "narHash": "sha256-y+MlBMeDMJvkoD2W2zjn5KskCQH6u8mYgzR4lpnJ7IE=",
+        "owner": "0x0lor1n",
+        "repo": "bramble",
+        "rev": "b14bf4709abc438e1505d0a519dc7147ac461a02",
+        "type": "github"
+      },
+      "original": {
+        "owner": "0x0lor1n",
+        "repo": "bramble",
+        "rev": "b14bf4709abc438e1505d0a519dc7147ac461a02",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -24,7 +43,7 @@
     "impermanence": {
       "inputs": {
         "home-manager": "home-manager",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs_2"
       },
       "locked": {
         "lastModified": 1792739756,
@@ -43,6 +62,22 @@
     },
     "nixpkgs": {
       "locked": {
+        "lastModified": 1786599213,
+        "narHash": "sha256-yNJd40f11EzXBjSByCB7IPpeFFAdeoSKKM67dGkfFoU=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "0e251e24a4f24e036a084b6b4b2d2491af4167f4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_2": {
+      "locked": {
         "lastModified": 1768564909,
         "narHash": "sha256-Kell/SpJYVkHWMvnhqJz/8DqQg2b6PguxVWOuadbHCc=",
         "owner": "nixos",
@@ -59,6 +94,7 @@
     },
     "root": {
       "inputs": {
+        "bramble": "bramble",
         "impermanence": "impermanence",
         "utils": "utils"
       }
