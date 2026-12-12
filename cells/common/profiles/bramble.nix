@@ -1,8 +1,9 @@
 # Bramble password manager: the desktop app on workstations, relay + mailbox
 # on imladris, reached off-LAN through the router's ygg0. Hosts import the
 # part they run (`common.bramble.<part>`).
-# Dataset, once, before the first imladris deploy:
+# Datasets, once, before the first imladris deploy:
 #   zfs create -o mountpoint=legacy fast/services/bramble-mailbox
+#   zfs create -o mountpoint=legacy fast/services/bramble-client
 {inputs, ...}: let
   inherit (inputs) bramble;
   # Cell pkgs, not the host's: host overlays would rebuild all three.
@@ -63,10 +64,43 @@ in {
 
   server = {
     lib,
+    pkgs,
     config,
     ...
   }: let
     lan = "192.168.10.0/24";
+    clientDir = "/var/lib/bramble-client";
+    display = ":1";
+    # gnome-keyring keeps the sync key across reboots (the kernel keyring does not).
+    clientSession = pkgs.writeShellScript "bramble-client-session" ''
+      # The keyring reads stdin verbatim; the app drops the file's trailing newline.
+      printf %s "$(<"$CREDENTIALS_DIRECTORY/password")" |
+        ${pkgs.gnome-keyring}/bin/gnome-keyring-daemon --unlock --components=secrets >/dev/null
+      mkdir -m 1777 -p /tmp/.X11-unix
+      # No abstract socket: only the unit's PrivateTmp reaches the display.
+      ${pkgs.xvfb}/bin/Xvfb ${display} -nolisten tcp -nolisten local -ac -screen 0 1100x900x24 &
+      for _ in $(seq 100); do [ -S /tmp/.X11-unix/X${lib.removePrefix ":" display} ] && break; sleep 0.1; done
+      exec ${lib.getExe packages.bramble} --hidden --unlock-password-file "$CREDENTIALS_DIRECTORY/password"
+    '';
+    # Pairing and settings need the window: VNC on imladris's loopback, `ssh -L 5901:localhost:5901`.
+    clientScreen = pkgs.writeShellScriptBin "bramble-client-screen" ''
+      exec systemd-run --pty --collect -p User=bramble -p PrivateTmp=yes \
+        -p JoinsNamespaceOf=bramble-client.service \
+        ${lib.getExe pkgs.x11vnc} -display ${display} -localhost -rfbport 5901 -forever -shared
+    '';
+    # The second launch exits 0 either way; only the app's log says whether it took.
+    clientUnlocked = pkgs.writeShellScript "bramble-client-unlocked" ''
+      if ! ls ${clientDir}/.local/share/app.bramble.desktop/vaults/*.vlt >/dev/null 2>&1; then
+        echo "no vault yet"; exit 0
+      fi
+      for _ in $(seq 60); do
+        line=$(${pkgs.systemd}/bin/journalctl -o cat _SYSTEMD_INVOCATION_ID="$INVOCATION_ID" |
+          grep -m1 -E 'cli unlock: (unlocked|refused)') && break
+        sleep 1
+      done
+      echo "''${line:-cli unlock: no answer}"
+      [[ $line == *unlocked ]]
+    '';
     service = name: extra:
       lib.recursiveUpdate {
         description = name;
@@ -110,15 +144,55 @@ in {
       };
     };
 
+    age.secrets.bramble-master-password.rekeyFile = "${inputs.self.outPath}/secrets/imladris/bramble-master-password.age";
+    environment.systemPackages = [clientScreen];
+
+    systemd.services.bramble-client = {
+      description = "bramble-client";
+      wantedBy = ["multi-user.target"];
+      after = ["network-online.target" "bramble-relay.service" "bramble-mailbox.service"];
+      wants = ["network-online.target"];
+      unitConfig.RequiresMountsFor = [clientDir];
+      environment = {
+        HOME = clientDir;
+        XDG_RUNTIME_DIR = "/run/bramble-client";
+        DISPLAY = display;
+        GDK_BACKEND = "x11";
+        LIBGL_ALWAYS_SOFTWARE = "1";
+        WEBKIT_DISABLE_DMABUF_RENDERER = "1";
+        WEBKIT_DISABLE_COMPOSITING_MODE = "1";
+      };
+      serviceConfig =
+        hardening
+        // {
+          User = "bramble";
+          Group = "bramble";
+          StateDirectory = "bramble-client";
+          StateDirectoryMode = "0700";
+          RuntimeDirectory = "bramble-client";
+          LoadCredential = "password:${config.age.secrets.bramble-master-password.path}";
+          ExecStart = "${pkgs.dbus}/bin/dbus-run-session -- ${clientSession}";
+          ExecStartPost = "+${clientUnlocked}";
+          Restart = "on-failure";
+          RestartSec = 30;
+        };
+    };
+
     users.users.bramble = {
       isSystemUser = true;
       group = "bramble";
     };
     users.groups.bramble = {};
 
-    fileSystems.${mailboxDir} = {
-      device = "fast/services/bramble-mailbox";
-      fsType = "zfs";
+    fileSystems = {
+      ${mailboxDir} = {
+        device = "fast/services/bramble-mailbox";
+        fsType = "zfs";
+      };
+      ${clientDir} = {
+        device = "fast/services/bramble-client";
+        fsType = "zfs";
+      };
     };
 
     networking.firewall = let
