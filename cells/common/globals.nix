@@ -36,7 +36,7 @@
             # not commit.
             user.git = {
               name = "0x0lor1n";
-              email = "0xolorin@users.noreply.github.com";
+              email = "153139705+0x0lor1n@users.noreply.github.com";
             };
 
             hosts.osgiliath = {
