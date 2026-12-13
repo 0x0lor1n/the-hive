@@ -89,6 +89,13 @@ in {
     '';
     # Pairing and settings need the window: VNC on imladris's loopback, `ssh -L 5901:localhost:5901`.
     clientScreen = pkgs.writeShellScriptBin "bramble-client-screen" ''
+      # A launch without --hidden in the app's own session makes the running copy show its window.
+      app=$(${pkgs.procps}/bin/pgrep -u bramble -n -f 'bin/bramble-desktop --hidden')
+      mapfile -t env < <(tr '\0' '\n' <"/proc/$app/environ" |
+        grep -E '^(DBUS_SESSION_BUS_ADDRESS|DISPLAY|HOME|XDG_RUNTIME_DIR|GDK_BACKEND|LIBGL_ALWAYS_SOFTWARE|WEBKIT_[A-Z_]+)=')
+      systemd-run --wait --quiet --collect -p User=bramble -p PrivateTmp=yes \
+        -p JoinsNamespaceOf=bramble-client.service "''${env[@]/#/--setenv=}" \
+        ${lib.getExe packages.bramble}
       exec systemd-run --pty --collect -p User=bramble -p PrivateTmp=yes \
         -p JoinsNamespaceOf=bramble-client.service \
         ${lib.getExe pkgs.x11vnc} -display ${display} -localhost -rfbport 5901 -forever -shared
