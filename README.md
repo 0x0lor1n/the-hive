@@ -41,41 +41,8 @@ generators -- `docs/secrets.md`.
 
 ## Bramble
 
-Password manager on trial, everything in `cells/common/profiles/*bramble*.nix`
-(packages and ports in `__bramble.nix`). The package comes from our fork
-[0x0lor1n/bramble](https://github.com/0x0lor1n/bramble), branch `hive`, pinned
-by commit in `cells/common/flake.nix`.
-
-| profile | hosts | runs |
-| --- | --- | --- |
-| `bramble-workstation` | elster, penrose | desktop app, vault dirs persisted |
-| `bramble-relay` | minas-tirith | relay (LAN + ygg0) |
-| `bramble-mailbox` | minas-tirith | mailbox (LAN + ygg0) |
-| `bramble-client` | imladris | headless member, the vault's backup |
-
-| | LAN | yggdrasil |
-| --- | --- | --- |
-| relay | `ws://192.168.10.1:7400` | `ws://[<ygg addr>]:7400` |
-| mailbox | `http://192.168.10.1:7401` | `http://[<ygg addr>]:7401` |
-
-Both take a token (agenix generators `bramble-{relay,mailbox}-token`); the
-relay URL carries it as `?token=`, the ICE URL is the relay's `/ice-servers`
-(empty list: no STUN/TURN, peers connect over ygg0 directly). Cleartext is
-fine: yggdrasil encrypts the path, and the fork's CSP allows `http: ws:`.
-
-`bramble-client.service` on imladris is a sync member that never sleeps: the
-desktop app under Xvfb, unlocked at start from the agenix secret
-`bramble-master-password`, vault and keyring on `fast/services/bramble-client`
-(sanoid + warm1, the vault's only backup). It needs gnome-keyring: in the
-kernel keyring the device's sync key dies with a reboot and sync stops.
-Pairing and settings: `sudo bramble-client-screen` on imladris, then
-`ssh -L 5901:localhost:5901 imladris` and a VNC viewer on `localhost:5901`.
-Paste crashes the app (WebKitGTK under Xvfb); a pairing code goes in as
-keystrokes instead: copy it to `/dev/shm` on imladris, then
-`sudo bramble-client-type < /dev/shm/bramble-code` (sudo asks for a password,
-so stdin cannot come straight from ssh).
-`systemctl status bramble-client` shows `cli unlock: unlocked`, or
-`no vault yet` before pairing.
+Password manager on trial: desktop app on the laptops, relay and mailbox on
+minas-tirith, an always-on member on imladris. See `docs/bramble.md`.
 
 ## Docs
 
@@ -87,6 +54,7 @@ docs/keys/                   keybindings (Russian); docs/cheatsheets/ printable
 docs/nas-*.md                imladris: hardware, ZFS layout, vs Synology
 docs/monitoring.md           dashboards, alerts, textfile metrics, backup tiers, 10G link
 docs/vontar.md               the Android TV box: what is set by hand (iperf3, Kodi, TorrServe)
+docs/bramble.md              password manager: hosts, first device, pairing imladris, mailbox
 ```
 
 ## Layout

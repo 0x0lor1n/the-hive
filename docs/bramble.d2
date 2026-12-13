@@ -1,0 +1,65 @@
+# Render: d2 --layout elk --pad 20 docs/bramble.d2 docs/bramble.svg
+# Kanagawa wave, as cells/common/theme.nix. No addresses, no tokens.
+direction: right
+style.fill: "#1f1f28"
+
+classes: {
+  box: {style: {fill: "#16161d"; stroke: "#363646"; font-color: "#dcd7ba"}}
+  ours: {style: {fill: "#16161d"; stroke: "#98bb6c"; font-color: "#dcd7ba"; stroke-width: 2}}
+  grp: {style: {fill: "#16161d"; stroke: "#363646"; font-color: "#727169"}}
+  perimeter: {style: {fill: "#1f1f28"; stroke: "#7e9cd8"; font-color: "#7e9cd8"; stroke-width: 2; stroke-dash: 4}}
+  target: {style: {fill: "#16161d"; stroke: "#727169"; font-color: "#727169"; stroke-dash: 3}}
+  note: {style: {fill: "#16161d"; stroke: "#e6c384"; font-color: "#e6c384"; stroke-dash: 2}}
+}
+
+home: home LAN {
+  class: perimeter
+
+  router: minas-tirith (router) {
+    class: grp
+    relay: bramble-relay\n:7400, ws signalling\nICE list empty {class: ours}
+    mailbox: bramble-mailbox\n:7401, http\ndata on /state {class: ours}
+    fw: firewall\nbr-lan + ygg0 only {class: box}
+  }
+
+  nas: imladris (NAS) {
+    class: grp
+    client: bramble-client\nheadless desktop app\nunlocked from agenix {class: ours}
+    ds: fast/services/bramble-client\nvault + keyring {class: box}
+    bk: sanoid hourly\nsyncoid to warm1 {class: box}
+    client -> ds {style.stroke: "#727169"}
+    ds -> bk {style.stroke: "#727169"}
+  }
+}
+
+wan: internet {
+  class: note
+  label: "internet\nnothing on 7400/7401"
+}
+
+elster: elster (laptop)\nyggdrasil at boot {class: box}
+penrose: penrose (laptop)\nyggdrasil at boot {class: box}
+phone: phone (Android)\nnot yet {class: target}
+
+(* -> *)[*].style.font-color: "#dcd7ba"
+(* <-> *)[*].style.font-color: "#dcd7ba"
+
+legend: "green: signalling, ws  |  yellow: mailbox, http  |  blue: WebRTC, UDP, peer to peer\nlaptops and phone reach the router over yggdrasil only; imladris over the LAN" {
+  near: bottom-center
+  shape: text
+  style: {font-color: "#c8c093"; font-size: 16}
+}
+
+elster -> home.router.relay {style.stroke: "#98bb6c"}
+penrose -> home.router.relay {style.stroke: "#98bb6c"}
+phone -> home.router.relay {style: {stroke: "#727169"; stroke-dash: 3}}
+elster -> home.router.mailbox {style.stroke: "#e6c384"}
+penrose -> home.router.mailbox {style.stroke: "#e6c384"}
+home.nas.client -> home.router.relay {style.stroke: "#98bb6c"}
+home.nas.client -> home.router.mailbox {style.stroke: "#e6c384"}
+
+elster <-> penrose {style.stroke: "#7e9cd8"}
+elster <-> home.nas.client {style.stroke: "#7e9cd8"}
+penrose <-> home.nas.client {style.stroke: "#7e9cd8"}
+
+wan -> home.router.fw: dropped {style: {stroke: "#c34043"; stroke-dash: 3}}
