@@ -96,9 +96,10 @@ in {
       systemd-run --wait --quiet --collect -p User=bramble -p PrivateTmp=yes \
         -p JoinsNamespaceOf=bramble-client.service "''${env[@]/#/--setenv=}" \
         ${lib.getExe packages.bramble}
+      # -nosel: a clipboard pushed by the viewer segfaults WebKitGTK under Xvfb.
       exec systemd-run --pty --collect -p User=bramble -p PrivateTmp=yes \
         -p JoinsNamespaceOf=bramble-client.service \
-        ${lib.getExe pkgs.x11vnc} -display ${display} -localhost -rfbport 5901 -forever -shared
+        ${lib.getExe pkgs.x11vnc} -display ${display} -localhost -rfbport 5901 -forever -shared -nosel
     '';
     # The second launch exits 0 either way; only the app's log says whether it took.
     clientUnlocked = pkgs.writeShellScript "bramble-client-unlocked" ''
