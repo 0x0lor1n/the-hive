@@ -41,21 +41,22 @@ generators -- `docs/secrets.md`.
 
 ## Bramble
 
-Password manager on trial, everything in `cells/common/profiles/bramble.nix`;
-hosts import a part (`common.bramble.<part>`). The package comes from our fork
+Password manager on trial, everything in `cells/common/profiles/*bramble*.nix`
+(packages and ports in `__bramble.nix`). The package comes from our fork
 [0x0lor1n/bramble](https://github.com/0x0lor1n/bramble), branch `hive`, pinned
 by commit in `cells/common/flake.nix`.
 
-| part | hosts | runs |
+| profile | hosts | runs |
 | --- | --- | --- |
-| `client` | elster, penrose | desktop app, vault dirs persisted |
-| `server` | imladris | relay, mailbox, headless member |
-| `router` | minas-tirith | ygg0 proxy for the two ports |
+| `bramble-workstation` | elster, penrose | desktop app, vault dirs persisted |
+| `bramble-relay` | minas-tirith | relay (LAN + ygg0) |
+| `bramble-mailbox` | minas-tirith | mailbox (LAN + ygg0) |
+| `bramble-client` | imladris | headless member, the vault's backup |
 
 | | LAN | yggdrasil |
 | --- | --- | --- |
-| relay | `ws://192.168.10.10:7400` | `ws://[<ygg addr>]:7400` |
-| mailbox | `http://192.168.10.10:7401` | `http://[<ygg addr>]:7401` |
+| relay | `ws://192.168.10.1:7400` | `ws://[<ygg addr>]:7400` |
+| mailbox | `http://192.168.10.1:7401` | `http://[<ygg addr>]:7401` |
 
 Both take a token (agenix generators `bramble-{relay,mailbox}-token`); the
 relay URL carries it as `?token=`, the ICE URL is the relay's `/ice-servers`
