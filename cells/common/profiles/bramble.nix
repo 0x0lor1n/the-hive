@@ -39,6 +39,11 @@ in {
   in {
     environment.systemPackages = [packages.bramble];
 
+    # The relay is reached over ygg only, at home too; `vpn down yggdrasil` still stops it.
+    systemd.services.yggdrasil = lib.mkIf config.services.yggdrasil.enable {
+      wantedBy = lib.mkOverride 40 ["multi-user.target"];
+    };
+
     environment.persistence."/persist" = lib.mkMerge (map (a:
       if a.auth == "local"
       then {

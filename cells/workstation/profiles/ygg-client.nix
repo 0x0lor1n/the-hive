@@ -31,7 +31,7 @@ in
     };
 
     # The module wires the unit into multi-user.target; it's a tunnel here,
-    # flipped on demand.
+    # flipped on demand. bramble.nix's client part starts it at boot.
     systemd.services.yggdrasil.wantedBy = lib.mkForce [];
 
     # Nothing listens for the mesh; keep the default-deny on ygg0 explicit.
