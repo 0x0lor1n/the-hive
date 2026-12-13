@@ -151,7 +151,7 @@ in {
       # Immich, web UI LAN only (:2283)
       p.photos-immich
       # Bramble member that never sleeps (vault backup)
-      common.bramble-client
+      common.bramble-sleepwalker
     ];
   };
 }

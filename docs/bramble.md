@@ -13,10 +13,10 @@ Render after editing `bramble.d2`:
 
 | profile | hosts | runs |
 | --- | --- | --- |
-| `bramble-workstation` | elster, penrose | desktop app, yggdrasil at boot |
+| `bramble-client` | elster, penrose | desktop app, yggdrasil at boot |
 | `bramble-relay` | minas-tirith | relay, port 7400 |
 | `bramble-mailbox` | minas-tirith | mailbox, port 7401 |
-| `bramble-client` | imladris | headless member, the vault's backup |
+| `bramble-sleepwalker` | imladris | headless member, the vault's backup |
 
 The package is built from our fork
 [0x0lor1n/bramble](https://github.com/0x0lor1n/bramble), branch `hive`,
@@ -69,12 +69,12 @@ code.
 
 ## imladris joins
 
-`bramble-client.service` runs the desktop app hidden under Xvfb inside a
+`bramble-sleepwalker.service` runs the desktop app hidden under Xvfb inside a
 D-Bus session, with gnome-keyring unlocked from the same password. In the
 kernel keyring the device's sync key does not survive a reboot, and sync
 stops with `this device's sync key is missing`. HOME is
-`/var/lib/bramble-client` on `fast/services/bramble-client`: vault, keyring
-and config, snapshotted hourly by sanoid and copied to warm1.
+`/var/lib/bramble-sleepwalker` on `fast/services/bramble-sleepwalker`:
+vault, keyring and config, snapshotted hourly by sanoid and copied to warm1.
 
 At start the unit passes the agenix secret `bramble-master-password` to
 `--unlock-password-file`. That second launch exits 0 whatever happens, so
@@ -87,7 +87,7 @@ update it (`agenix edit secrets/imladris/bramble-master-password.age`,
 Pairing needs the window. On imladris:
 
 ```sh
-sudo bramble-client-screen
+sudo bramble-sleepwalker-screen
 ```
 
 It shows the app window and starts x11vnc on imladris's loopback, port 5901.
@@ -105,7 +105,7 @@ clipboard never reaches it. Type the code instead: put it in
 then on imladris:
 
 ```sh
-sudo bramble-client-type < /dev/shm/bramble-code
+sudo bramble-sleepwalker-type < /dev/shm/bramble-code
 rm /dev/shm/bramble-code
 ```
 
@@ -128,8 +128,8 @@ syncs to every paired device.
 
 ```sh
 ssh minas-tirith systemctl is-active bramble-relay bramble-mailbox
-ssh imladris systemctl is-active bramble-client
-ssh imladris "journalctl -b -u bramble-client -o cat --grep 'cli unlock'"
+ssh imladris systemctl is-active bramble-sleepwalker
+ssh imladris "journalctl -b -u bramble-sleepwalker -o cat --grep 'cli unlock'"
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.10.1:7400/
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.10.1:7401/health
 ```

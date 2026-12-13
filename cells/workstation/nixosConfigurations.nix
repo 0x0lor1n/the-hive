@@ -92,7 +92,7 @@
       # `cpu-governor@<name>.service` for the powermenu's performance toggle
       p.cpu-governor
       # Bramble desktop, its vault persisted per desktop account
-      common.bramble-workstation
+      common.bramble-client
     ];
 
   # Hardware: exactly one per host.
