@@ -101,6 +101,12 @@ in {
         -p JoinsNamespaceOf=bramble-client.service \
         ${lib.getExe pkgs.x11vnc} -display ${display} -localhost -rfbport 5901 -forever -shared -nosel
     '';
+    # Types stdin into the focused field as keystrokes: the X clipboard crashes the app.
+    clientType = pkgs.writeShellScriptBin "bramble-client-type" ''
+      exec systemd-run --pipe --wait --quiet --collect -p User=bramble -p PrivateTmp=yes \
+        -p JoinsNamespaceOf=bramble-client.service -E DISPLAY=${display} \
+        ${lib.getExe pkgs.xdotool} type --delay 20 --file -
+    '';
     # The second launch exits 0 either way; only the app's log says whether it took.
     clientUnlocked = pkgs.writeShellScript "bramble-client-unlocked" ''
       if ! ls ${clientDir}/.local/share/app.bramble.desktop/vaults/*.vlt >/dev/null 2>&1; then
@@ -158,7 +164,7 @@ in {
     };
 
     age.secrets.bramble-master-password.rekeyFile = "${inputs.self.outPath}/secrets/imladris/bramble-master-password.age";
-    environment.systemPackages = [clientScreen];
+    environment.systemPackages = [clientScreen clientType];
 
     systemd.services.bramble-client = {
       description = "bramble-client";

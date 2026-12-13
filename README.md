@@ -69,6 +69,10 @@ desktop app under Xvfb, unlocked at start from the agenix secret
 kernel keyring the device's sync key dies with a reboot and sync stops.
 Pairing and settings: `sudo bramble-client-screen` on imladris, then
 `ssh -L 5901:localhost:5901 imladris` and a VNC viewer on `localhost:5901`.
+Paste crashes the app (WebKitGTK under Xvfb); a pairing code goes in as
+keystrokes instead: copy it to `/dev/shm` on imladris, then
+`sudo bramble-client-type < /dev/shm/bramble-code` (sudo asks for a password,
+so stdin cannot come straight from ssh).
 `systemctl status bramble-client` shows `cli unlock: unlocked`, or
 `no vault yet` before pairing.
 
