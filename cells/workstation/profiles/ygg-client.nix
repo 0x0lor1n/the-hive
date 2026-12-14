@@ -48,7 +48,11 @@ in
       imladris.hostNames = ["imladris-ygg"];
     };
 
+    # colmena targets the LAN addresses; off the LAN ssh reaches them through
+    # the router's ygg address, on the LAN directly.
     programs.ssh.extraConfig = ''
+      Match originalhost 192.168.10.10,192.168.10.1 !exec "ip -4 -o addr show | grep -q ' inet 192\.168\.10\.'"
+        ProxyJump minas-tirith-ygg
       Host minas-tirith-ygg imladris-ygg
         User ${host.userName}
         IdentityFile /run/agenix/user-ssh-key
