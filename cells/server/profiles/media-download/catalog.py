@@ -6,7 +6,9 @@ resolve a TMDB id and build /tank/media/kodi/<kind>/<Title (Year)>/ as a
 hardlink tree of the torrent content plus an NFO holding the TMDB URL. The
 torrent directories are only read. Torrents that resolve to nothing get the
 qBittorrent tag `needs-title`; renaming the torrent to `Title (Year)` or
-`tmdb:<id>` fixes it on the next run.
+`tmdb:<id>` fixes it on the next run. A film torrent holding several films
+(one video file each) gets one view folder per file; its name may list the
+ids, `Collection tmdb:9799 tmdb:584 ...`, matched to files by year.
 
 Radarr and Sonarr are used for lookups only (GET).
 
@@ -37,6 +39,9 @@ ARR = {"radarr": "http://127.0.0.1:7878", "sonarr": "http://127.0.0.1:8989"}
 # qBittorrent category -> (view dir, lookup app)
 KINDS = {"films": ("films", "radarr"), "series": ("series", "sonarr"), "anime": ("anime", "sonarr")}
 TAG = "needs-title"
+VIDEO = re.compile(r"\.(mkv|mp4|avi|m2ts)$", re.I)
+# Samples and extras stay out of a collection's split.
+MIN_PART = 1 << 30
 
 YEAR = re.compile(r"^\(?((?:19|20)\d\d)\)?$")
 SEASON = re.compile(r"^s\d\d(e\d\d+)?$", re.I)
@@ -139,10 +144,60 @@ def bdmt_title(path):
     return None
 
 
+def by_id(a, src, ident):
+    r = a.get("/movie/lookup/imdb", imdbId=ident) if src == "imdb" else a.get("/movie/lookup/tmdb", tmdbId=ident)
+    return r[0] if len(r) == 1 else None
+
+
+def video_parts(path):
+    """Big video files of a film-collection torrent, relative paths, sorted."""
+    if not os.path.isdir(path) or disc_roots(path):
+        return []
+    out = []
+    for root, _, files in os.walk(path):
+        for f in files:
+            p = os.path.join(root, f)
+            if VIDEO.search(f) and os.path.getsize(p) >= MIN_PART:
+                out.append(os.path.relpath(p, path))
+    return sorted(out)
+
+
+def resolve_parts(t, a):
+    """[(file, candidate)] for a torrent holding several films, or (None, reason).
+
+    The torrent name may list the ids (`tmdb:9799 tmdb:584 ...`); each file then
+    takes the id whose year it carries. Without ids every file resolves by name.
+    """
+    files = video_parts(t["content_path"])
+    if len(files) < 2:
+        return None, "not a collection"
+    ids = [(s.lower(), i) for s, i in EXPLICIT.findall(t["name"]) if s.lower() != "tvdb"]
+    cands = [c for c in (by_id(a, s, i) for s, i in ids) if c]
+    if ids and len(cands) < len(ids):
+        return None, "an id in the name is not found"
+    out = []
+    for f in files:
+        # BLUEBIRD numbers collection files: 04FAST&Furious_2009_...
+        title, year = parse_name(re.sub(r"^\d{1,2}(?=\D)", "", os.path.basename(f)))
+        if cands:
+            same = [c for c in cands if c.get("year") == year]
+            c = same[0] if len(same) == 1 else pick(same, title, year, "radarr")
+        else:
+            c = pick(a.get("/movie/lookup", term=f"{title} {year or ''}".strip()), title, year, "radarr")
+        if not c:
+            return None, f"no single match for part {f!r}"
+        out.append((f, c))
+    if len({c["tmdbId"] for _, c in out}) < len(out):
+        return None, "two parts resolve to one film"
+    return out, "parts-id" if cands else "parts"
+
+
 def resolve(t, arr):
-    """(candidate, method) or (None, reason)."""
+    """(candidate, method), ([(file, candidate)], method) or (None, reason)."""
     app = KINDS[t["category"]][1]
     a = arr[app]
+    if app == "radarr" and len(EXPLICIT.findall(t["name"])) > 1:
+        return resolve_parts(t, a)
     m = EXPLICIT.search(t["name"])
     if m:
         src, ident = m.group(1).lower(), m.group(2)
@@ -164,6 +219,10 @@ def resolve(t, arr):
         c = pick(a.get(path, term=f"{disc} {year}"), disc, year, app)
         if c:
             return c, "disc"
+    if app == "radarr":
+        p, how = resolve_parts(t, a)
+        if p:
+            return p, how
     return None, f"no single match for {title!r} {year or '-'}" + (f", disc {disc!r}" if disc else "")
 
 
@@ -296,6 +355,10 @@ def qbit_tags(add, drop):
             http(f"{QBIT}/api/v2/torrents/{verb}", {"hashes": "|".join(hashes), "tags": TAG}, raw=True)
 
 
+def slim(c):
+    return {k: c.get(k) for k in ("title", "year", "tmdbId", "tvdbId", "imdbId")}
+
+
 def main():
     dry = "--dry-run" in sys.argv
     refresh = "--refresh" in sys.argv or dry
@@ -307,22 +370,31 @@ def main():
     for t in sorted(ts, key=lambda t: (t["added_on"], t["hash"])):
         h, app = t["hash"], KINDS[t["category"]][1]
         prev = old.get(h, {})
-        if not refresh and prev.get("name") == t["name"] and prev.get("category") == t["category"]:
+        if not refresh and prev.get("match") and prev.get("name") == t["name"] and prev.get("category") == t["category"]:
             c, how = prev.get("match"), prev.get("method")
         else:
             c, how = resolve(t, arr)
-            if c:
-                c = {k: c.get(k) for k in ("title", "year", "tmdbId", "tvdbId", "imdbId")}
-        rows.append((t["category"], how if c else "-", f"{c['title']} ({c['year']})" if c else how, t["name"]))
+            if isinstance(c, list):
+                c = [dict(slim(m), file=f) for f, m in c]
+            elif c:
+                c = slim(c)
+        shown = "; ".join(f"{m['title']} ({m['year']})" for m in c) if isinstance(c, list) else f"{c['title']} ({c['year']})" if c else how
+        rows.append((t["category"], how if c else "-", shown, t["name"]))
         new[h] = entry = {"name": t["name"], "category": t["category"], "match": c, "method": how}
         if not c:
             unresolved.append(t)
             continue
-        label = safe(f"{c['title']} ({c['year']})")
-        links, nfos = plan(t, c, app, label)
-        # A second torrent of the same film gets its own folder, not the first one's.
-        if app == "radarr" and keep & set(links):
-            links, nfos = plan(t, c, app, f"{label} [{h[:6]}]")
+        links, nfos = {}, {}
+        # A collection torrent: one view folder per film file, the torrent untouched.
+        for part, m in ([(os.path.join(t["content_path"], m["file"]), m) for m in c] if isinstance(c, list) else [(t["content_path"], c)]):
+            pt = dict(t, content_path=part)
+            label = safe(f"{m['title']} ({m['year']})")
+            pl, pn = plan(pt, m, app, label)
+            # A second torrent of the same film gets its own folder, not the first one's.
+            if app == "radarr" and (keep | set(links)) & set(pl):
+                pl, pn = plan(pt, m, app, f"{label} [{h[:6]}]")
+            links |= pl
+            nfos |= pn
         keep |= set(links)
         if app == "sonarr":
             shows |= {os.path.dirname(d) for d in links}
