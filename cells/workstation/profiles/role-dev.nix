@@ -17,6 +17,9 @@ in
       setSocketVariable = false;
     };
 
+    # npm/cargo prebuilt binaries (biome in git hooks) need a real /lib64 loader.
+    programs.nix-ld.enable = true;
+
     # The nixpkgs unit is wantedBy default.target for every user manager, with
     # only `!root` as condition. Add the dev holders: a `|` condition line is
     # an OR group that must hold alongside the plain ones, so admin's manager
