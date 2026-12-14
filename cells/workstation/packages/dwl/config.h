@@ -178,7 +178,7 @@ static const Key keys[] = {
 	{ MODKEY|WLR_MODIFIER_ALT,   XKB_KEY_s,           spawn,            SHCMD("takeshot --area") },
 	/* recorder (home/desktop/recorder.nix): area screen recording, same key stops it */
 	{ MODKEY|WLR_MODIFIER_ALT,   XKB_KEY_r,           spawn,            SHCMD("recorder --area") },
-	{ MODKEY,                    XKB_KEY_l,           spawn,            SHCMD("swaylock -fF") },
+	{ MODKEY,                    XKB_KEY_l,           spawn,            SHCMD("lockscreen") },
 	/* wochap ports (home/desktop/menus.nix): fuzzel-dmenu power menu and calc */
 	{ MODKEY,                    XKB_KEY_Escape,      spawn,            SHCMD("powermenu") },
 	{ MODKEY,                    XKB_KEY_c,           spawn,            SHCMD("calcmenu") },
