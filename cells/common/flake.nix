@@ -6,7 +6,7 @@
     utils.url = "gitlab:rensa-nix/utils/v0.1.2?dir=lib";
     # Our fork (topic branches over an upstream desktop release); pinned to a
     # commit of its `hive` branch, consumed only by profiles/*bramble*.nix.
-    bramble.url = "github:0x0lor1n/bramble/7ffd598513f652895ef38edf3ce8352de8bf0d9c";
+    bramble.url = "github:0x0lor1n/bramble/d98b73dd747db3b8dc640221f638c7672430c254";
   };
 
   outputs = i:
