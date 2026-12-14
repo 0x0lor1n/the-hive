@@ -5,17 +5,17 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1797086517,
-        "narHash": "sha256-+G8UT9EQKZPZFTCSHz4l3zp6r9WqXwJg+dGE5364cyk=",
+        "lastModified": 1797277375,
+        "narHash": "sha256-o0qaIO89MlbbbZVd7QZ1+ztOvvKdOmwu3wabUmyHt9E=",
         "owner": "0x0lor1n",
         "repo": "bramble",
-        "rev": "aed3964b89bcafe32f1c37a65f1490b6f78cc9f8",
+        "rev": "7ffd598513f652895ef38edf3ce8352de8bf0d9c",
         "type": "github"
       },
       "original": {
         "owner": "0x0lor1n",
         "repo": "bramble",
-        "rev": "aed3964b89bcafe32f1c37a65f1490b6f78cc9f8",
+        "rev": "7ffd598513f652895ef38edf3ce8352de8bf0d9c",
         "type": "github"
       }
     },
