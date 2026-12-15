@@ -86,19 +86,16 @@ the device's sync keys, not the vault key: a copy of the dataset (disk or
 snapshot) can join the sync group as imladris and revoke the other devices,
 but opens no entry. After such a loss, revoke imladris from another device.
 
-The window, for pairing and for the unlock. On imladris:
+The window, for pairing and for the unlock. From elster or penrose:
 
 ```sh
-sudo bramble-sleepwalker-screen
+bramble-sleepwalker-view
 ```
 
-It shows the app window and starts x11vnc on imladris's loopback, port 5901.
-From elster:
-
-```sh
-ssh -L 5901:localhost:5901 imladris
-nix shell nixpkgs#tigervnc -c vncviewer localhost:5901
-```
+One ssh to imladris carries the tunnel to port 5901 and runs
+`sudo bramble-sleepwalker-screen` there (the app window plus x11vnc on
+imladris's loopback); the viewer opens once x11vnc answers. Closing the
+viewer ends the session and x11vnc with it.
 
 In the viewer: type the master password, or for pairing Settings → Sync →
 Join a device. Paste crashes the app
