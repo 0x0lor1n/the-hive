@@ -83,7 +83,8 @@
   prowlarr = pkgs.prowlarr.overrideAttrs (old: {
     patches = (old.patches or []) ++ [./media-download/prowlarr-rutracker-anime.patch];
   });
-  mediaKeys = ["rutracker" "kinozal"];
+  # bluebird: the tracker's session cookie, read by media-catalog only.
+  mediaKeys = ["rutracker" "kinozal" "bluebird"];
   mediaConfigure = pkgs.writeShellScriptBin "media-configure" ''
     export TRASH="''${TRASH:-${inputs.trash-guides}/docs/json}" LAN_IP="''${LAN_IP:-${lanIp}}"
     # By hand (no systemd credentials): run inside the unit's sandbox instead,
@@ -282,6 +283,7 @@ in {
       Group = "media";
       UMask = "0002";
       StateDirectory = "media-catalog";
+      ImportCredential = "media-bluebird";
       ExecStart = "${mediaCatalog}/bin/media-catalog";
       ExecStartPost = "+${pkgs.coreutils}/bin/install -Dm644 /var/lib/media-catalog/media-catalog.prom /var/lib/node_exporter/textfile/media-catalog.prom";
       ProtectSystem = "strict";

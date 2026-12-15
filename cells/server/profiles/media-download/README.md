@@ -67,10 +67,14 @@ separate library any more: feature films live in `films`, episodic ones in
 the complete torrents in those categories, with an NFO holding the TMDB URL
 (`BDMV/index.nfo` for disc folders, one `- Disc N` folder per disc). Names
 are resolved through Radarr/Sonarr lookups (read-only): `tmdb:<id>` /
-`imdb:<id>` in the torrent name, else title + year from the name, else the
-disc's `bdmt_eng.xml` title; only a single exact match counts. The rest get
-the qBittorrent tag `needs-title` and the `MediaNeedsTitle` alert; renaming
-the torrent to `Title (Year)` or `tmdb:<id>` fixes it on the next run.
+`imdb:<id>` in the torrent name; for films, the IMDb id on the bluebird-hd
+page linked in the torrent comment when its title matches the name's; else
+title + year from the name, with the page as the last resort when only the
+year agrees (abbreviated disc names). Pages are fetched once, one per second,
+into `/var/lib/media-catalog/pages/`; a page link can be wrong, so the name
+check stays. The rest get the qBittorrent tag `needs-title` and the
+`MediaNeedsTitle` alert; renaming the torrent to `Title (Year)` or
+`tmdb:<id>` fixes it on the next run.
 
 ```bash
 media-catalog --dry-run                # resolution table, writes nothing
@@ -85,6 +89,9 @@ Tracker logins are agenix-rekey secrets:
 the recovery key. `agenix rekey -a` re-encrypts them to imladris's host key;
 imladris decrypts them into `/run/credstore` at activation, and they reach the
 oneshot via `ImportCredential`; a missing file just skips that indexer.
+`secrets/imladris/bluebird.age` holds one `Cookie: uid=…; pass=…` line from a
+logged-in browser (the login form has a captcha) for `media-catalog`; when it
+expires the run logs "not logged in" and keeps using the cached pages.
 
 ```bash
 # create / rotate; recipients = both TPM pubkeys + recovery, the age1… strings

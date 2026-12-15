@@ -4,20 +4,21 @@
 For every complete torrent in the qBittorrent categories films/series/anime,
 resolve a TMDB id and build /tank/media/kodi/<kind>/<Title (Year)>/ as a
 hardlink tree of the torrent content plus an NFO holding the TMDB URL. The
-torrent directories are only read. Torrents that resolve to nothing get the
-qBittorrent tag `needs-title`; renaming the torrent to `Title (Year)` or
-`tmdb:<id>` fixes it on the next run. A film torrent holding several films
-(one video file each) gets one view folder per file; its name may list the
-ids, `Collection tmdb:9799 tmdb:584 ...`, matched to files by year.
+torrent directories are only read. Films take the IMDb ids from the tracker
+page in the torrent comment (bluebird-hd, fetched once and kept); everything
+else resolves by name. Torrents that resolve to nothing get the qBittorrent
+tag `needs-title`; renaming the torrent to `Title (Year)` or `tmdb:<id>`
+fixes it on the next run and overrides the page. A film torrent holding
+several films (one video file each) gets one view folder per file, matched
+to the page's or the name's ids by year.
 
 Radarr and Sonarr are used for lookups only (GET).
 
   catalog.py [--dry-run] [--refresh]
-    --dry-run  print the resolution table, write nothing
+    --dry-run  print the resolution table, write nothing, fetch no page
     --refresh  ignore cached resolutions
 """
 import hashlib
-import html
 import json
 import os
 import re
@@ -34,6 +35,7 @@ ROOT = os.environ.get("MEDIA_ROOT", "/tank/media")
 VIEW = os.path.join(ROOT, "kodi")
 STATE = os.environ.get("STATE", "/var/lib/media-catalog/catalog.json")
 METRICS = os.environ.get("METRICS", "/var/lib/media-catalog/media-catalog.prom")
+PAGES = os.environ.get("PAGES", "/var/lib/media-catalog/pages")
 KODI = os.environ.get("KODI", "http://192.168.10.103:8080/jsonrpc")
 ARR = {"radarr": "http://127.0.0.1:7878", "sonarr": "http://127.0.0.1:8989"}
 # qBittorrent category -> (view dir, lookup app)
@@ -46,6 +48,9 @@ MIN_PART = 1 << 30
 YEAR = re.compile(r"^\(?((?:19|20)\d\d)\)?$")
 SEASON = re.compile(r"^s\d\d(e\d\d+)?$", re.I)
 EXPLICIT = re.compile(r"\b(tmdb|imdb|tvdb)[:\-]\s*(tt\d+|\d+)", re.I)
+TRACKER = re.compile(r"https?://bluebird-hd\.org/details\.php\?id=\d+")
+PAGE_IMDB = re.compile(r"imdb\.com/title/tt(\d+)")
+UA = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
 
 def log(*a):
@@ -132,21 +137,67 @@ def pick(cands, title, year, app):
     return None
 
 
-def bdmt_title(path):
-    for root, dirs, files in os.walk(path):
-        if "bdmt_eng.xml" in files and root.endswith(os.path.join("META", "DL")):
-            m = re.search(r"<di:name>(.*?)</di:name>", open(os.path.join(root, "bdmt_eng.xml"), errors="ignore").read())
-            if m:
-                t = html.unescape(m.group(1)).replace("™", "")
-                t = re.sub(r"\s+-\s+.*$|\s*\([^)]*\)", "", t)
-                return re.sub(r"\s+(19|20)\d\d$", "", t).strip()
-        dirs[:] = [d for d in dirs if d.upper() in ("BDMV", "META", "DL") or root == path or d.lower().startswith("disc")]
-    return None
-
-
 def by_id(a, src, ident):
     r = a.get("/movie/lookup/imdb", imdbId=ident) if src == "imdb" else a.get("/movie/lookup/tmdb", tmdbId=ident)
     return r[0] if len(r) == 1 else None
+
+
+def same_title(c, title):
+    """The name starts with one of c's titles; names carry release tags after it."""
+    have = norm(title, False) + " "
+    return have.strip() != "" and any(have.startswith(norm(x, False) + " ") for x in titles(c) if norm(x, False))
+
+
+class Pages:
+    """Tracker pages by torrent hash: kept on disk, each fetched once."""
+
+    def __init__(self, fetch):
+        self.cookie = cookie() if fetch else None
+        self.last = 0.0
+
+    def imdb(self, t):
+        """IMDb ids on the torrent's tracker page, in page order; [] if none."""
+        m = TRACKER.search(t.get("comment") or "")
+        if not m:
+            return []
+        path = os.path.join(PAGES, t["hash"] + ".html")
+        if os.path.exists(path):
+            page = open(path, encoding="cp1251", errors="replace").read()
+        elif self.cookie:
+            page = self.fetch(m.group(0), path)
+        else:
+            return []
+        # The tracker pads some ids: tt000084787 is tt0084787.
+        return list(dict.fromkeys(f"tt{int(n):07d}" for n in PAGE_IMDB.findall(page)))
+
+    def fetch(self, url, path):
+        time.sleep(max(0.0, self.last + 1 - time.time()))
+        self.last = time.time()
+        req = urllib.request.Request(url, headers={"Cookie": self.cookie, "User-Agent": UA})
+        try:
+            raw = urllib.request.urlopen(req, timeout=30).read()
+        except OSError as e:
+            log(f"page {url}: {e}")
+            return ""
+        page = raw.decode("cp1251", errors="replace")
+        # An expired cookie gets the login form with status 200.
+        if "logout.php" not in page:
+            log(f"page {url}: not logged in, no more fetches this run")
+            self.cookie = None
+            return ""
+        os.makedirs(PAGES, exist_ok=True)
+        with open(path + ".tmp", "wb") as f:
+            f.write(raw)
+        os.replace(path + ".tmp", path)
+        return page
+
+
+def cookie():
+    d = os.environ.get("CREDENTIALS_DIRECTORY")
+    p = os.path.join(d, "media-bluebird") if d else None
+    if not p or not os.path.exists(p):
+        return None
+    return re.sub(r"^cookie:\s*", "", open(p).read().strip(), flags=re.I) or None
 
 
 def video_parts(path):
@@ -162,19 +213,17 @@ def video_parts(path):
     return sorted(out)
 
 
-def resolve_parts(t, a):
+def resolve_parts(t, a, ids, how):
     """[(file, candidate)] for a torrent holding several films, or (None, reason).
 
-    The torrent name may list the ids (`tmdb:9799 tmdb:584 ...`); each file then
-    takes the id whose year it carries. Without ids every file resolves by name.
+    Each file takes the id whose year it carries; without ids it resolves by name.
     """
     files = video_parts(t["content_path"])
     if len(files) < 2:
         return None, "not a collection"
-    ids = [(s.lower(), i) for s, i in EXPLICIT.findall(t["name"]) if s.lower() != "tvdb"]
     cands = [c for c in (by_id(a, s, i) for s, i in ids) if c]
-    if ids and len(cands) < len(ids):
-        return None, "an id in the name is not found"
+    if len(cands) < len(ids):
+        return None, "an id is not found"
     out = []
     for f in files:
         # BLUEBIRD numbers collection files: 04FAST&Furious_2009_...
@@ -189,41 +238,57 @@ def resolve_parts(t, a):
         out.append((f, c))
     if len({c["tmdbId"] for _, c in out}) < len(out):
         return None, "two parts resolve to one film"
-    return out, "parts-id" if cands else "parts"
+    return out, how
 
 
-def resolve(t, arr):
-    """(candidate, method), ([(file, candidate)], method) or (None, reason)."""
-    app = KINDS[t["category"]][1]
-    a = arr[app]
-    if app == "radarr" and len(EXPLICIT.findall(t["name"])) > 1:
-        return resolve_parts(t, a)
+def resolve_film(t, a, pages):
+    named = [(s.lower(), i) for s, i in EXPLICIT.findall(t["name"])]
+    if any(s == "tvdb" for s, _ in named):
+        return None, "tvdb ids are for series"
+    if len(named) == 1:
+        c = by_id(a, *named[0])
+        return (c, named[0][0]) if c else (None, "{}:{} not found".format(*named[0]))
+    if named:
+        return resolve_parts(t, a, named, "parts-id")
+    paged = [("imdb", i) for i in pages.imdb(t)]
+    if len(paged) > 1:
+        r = resolve_parts(t, a, paged, "parts-page")
+        if r[0]:
+            return r
+        paged = []
+    title, year = parse_name(t["name"])
+    p = by_id(a, *paged[0]) if paged else None
+    if p and same_title(p, title):
+        return p, "page"
+    c = pick(a.get("/movie/lookup", term=f"{title} {year or ''}".strip()), title, year, "radarr") if title else None
+    if c:
+        return c, "name"
+    # Disc names abbreviate the title (MKII_2026): the page decides when the year agrees.
+    # A page link can point at the wrong film (PRESSURE_2026), so the name wins above.
+    if p and year and abs((p.get("year") or 0) - year) <= 1:
+        return p, "page"
+    r = resolve_parts(t, a, [], "parts")
+    if r[0]:
+        return r
+    seen = f", page {p['title']} ({p['year']})" if p else ""
+    return None, f"no single match for {title!r} {year or '-'}{seen}"
+
+
+def resolve_series(t, a):
     m = EXPLICIT.search(t["name"])
     if m:
         src, ident = m.group(1).lower(), m.group(2)
-        if app == "radarr" and src == "tvdb":
-            return None, "tvdb ids are for series"
-        if app == "radarr":
-            r = a.get("/movie/lookup/imdb", imdbId=ident) if src == "imdb" else a.get("/movie/lookup/tmdb", tmdbId=ident)
-        else:
-            r = a.get("/series/lookup", term=f"{src}:{ident}")
+        r = a.get("/series/lookup", term=f"{src}:{ident}")
         return (r[0], src) if len(r) == 1 else (None, f"{src}:{ident} not found")
     title, year = parse_name(t["name"])
-    path = "/movie/lookup" if app == "radarr" else "/series/lookup"
-    if title:
-        c = pick(a.get(path, term=f"{title} {year or ''}".strip()), title, year, app)
-        if c:
-            return c, "name"
-    disc = bdmt_title(t["content_path"]) if app == "radarr" and os.path.isdir(t["content_path"]) else None
-    if disc and year:
-        c = pick(a.get(path, term=f"{disc} {year}"), disc, year, app)
-        if c:
-            return c, "disc"
-    if app == "radarr":
-        p, how = resolve_parts(t, a)
-        if p:
-            return p, how
-    return None, f"no single match for {title!r} {year or '-'}" + (f", disc {disc!r}" if disc else "")
+    c = pick(a.get("/series/lookup", term=f"{title} {year or ''}".strip()), title, year, "sonarr") if title else None
+    return (c, "name") if c else (None, f"no single match for {title!r} {year or '-'}")
+
+
+def resolve(t, arr, pages):
+    """(candidate, method), ([(file, candidate)], method) or (None, reason)."""
+    app = KINDS[t["category"]][1]
+    return resolve_film(t, arr[app], pages) if app == "radarr" else resolve_series(t, arr[app])
 
 
 def safe(s):
@@ -364,6 +429,7 @@ def main():
     refresh = "--refresh" in sys.argv or dry
     old = json.load(open(STATE))["torrents"] if os.path.exists(STATE) else {}
     arr = {n: Arr(n) for n in ARR}
+    pages = Pages(fetch=not dry)
     ts = [t for t in http(f"{QBIT}/api/v2/torrents/info") if t["category"] in KINDS and t["progress"] == 1]
 
     new, unresolved, rows, keep, shows, changed = {}, [], [], set(), set(), False
@@ -373,7 +439,7 @@ def main():
         if not refresh and prev.get("match") and prev.get("name") == t["name"] and prev.get("category") == t["category"]:
             c, how = prev.get("match"), prev.get("method")
         else:
-            c, how = resolve(t, arr)
+            c, how = resolve(t, arr, pages)
             if isinstance(c, list):
                 c = [dict(slim(m), file=f) for f, m in c]
             elif c:
