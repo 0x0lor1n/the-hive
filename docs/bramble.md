@@ -22,8 +22,7 @@ The package is built from our fork
 [0x0lor1n/bramble](https://github.com/0x0lor1n/bramble), branch `hive`,
 pinned by commit in `cells/common/flake.nix`. Over upstream it adds: a CSP
 that lets the desktop app reach a relay over `ws://` and `http://`, an ICE
-URL that follows the relay field, Nix packages for relay and mailbox, and
-`--unlock-password-file` for the headless member.
+URL that follows the relay field, Nix packages for relay and mailbox.
 
 ## Network
 
@@ -70,21 +69,24 @@ code.
 ## imladris joins
 
 `bramble-sleepwalker.service` runs the desktop app hidden under Xvfb inside a
-D-Bus session, with gnome-keyring unlocked from the same password. In the
-kernel keyring the device's sync key does not survive a reboot, and sync
-stops with `this device's sync key is missing`. HOME is
-`/var/lib/bramble-sleepwalker` on `fast/services/bramble-sleepwalker`:
-vault, keyring and config, snapshotted hourly by sanoid and copied to warm1.
+D-Bus session with gnome-keyring. In the kernel keyring the device's sync
+key does not survive a reboot, and sync stops with `this device's sync key
+is missing`. HOME is `/var/lib/bramble-sleepwalker` on
+`fast/services/bramble-sleepwalker`: vault, keyring and config, snapshotted
+hourly by sanoid and copied to warm1.
 
-At start the unit passes the agenix secret `bramble-master-password` to
-`--unlock-password-file`. That second launch exits 0 whatever happens, so
-`ExecStartPost` reads the app's log instead and fails the start without
-`cli unlock: unlocked`. Before pairing it passes with `no vault yet`. The
-secret must equal the vault's master password; after a password change,
-update it (`agenix edit secrets/imladris/bramble-master-password.age`,
-`agenix rekey`, deploy).
+The repo holds no master password. After every start of the unit (reboot,
+deploy, crash) the vault waits at the lock screen and imladris does not
+sync until it is unlocked by hand in the viewer below; nothing announces
+the restart, and the unit is `active` locked or not. Settings → General →
+Auto-lock timeout stays at `Until Bramble quits`.
 
-Pairing needs the window. On imladris:
+The keyring has no password, so it opens at start without one. It holds
+the device's sync keys, not the vault key: a copy of the dataset (disk or
+snapshot) can join the sync group as imladris and revoke the other devices,
+but opens no entry. After such a loss, revoke imladris from another device.
+
+The window, for pairing and for the unlock. On imladris:
 
 ```sh
 sudo bramble-sleepwalker-screen
@@ -98,7 +100,8 @@ ssh -L 5901:localhost:5901 imladris
 nix shell nixpkgs#tigervnc -c vncviewer localhost:5901
 ```
 
-In the viewer: Settings → Sync → Join a device. Paste crashes the app
+In the viewer: type the master password, or for pairing Settings → Sync →
+Join a device. Paste crashes the app
 (WebKitGTK under Xvfb), and x11vnc runs with `-nosel` so the viewer's
 clipboard never reaches it. Type the code instead: put it in
 `/dev/shm/bramble-code` on imladris, click the code field in the viewer,
@@ -129,11 +132,12 @@ syncs to every paired device.
 ```sh
 ssh minas-tirith systemctl is-active bramble-relay bramble-mailbox
 ssh imladris systemctl is-active bramble-sleepwalker
-ssh imladris "journalctl -b -u bramble-sleepwalker -o cat --grep 'cli unlock'"
+ssh imladris "journalctl -b -u bramble-sleepwalker -o cat -g 'ICE.*: connected'"
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.10.1:7400/
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.10.1:7401/health
 ```
 
-Expected: `active` three times, `cli unlock: unlocked`, `200` twice.
+Expected: `active` three times, `ICE connection state changed: connected`
+after the manual unlock, `200` twice.
 Prometheus probes both as `bramble-relay` and `bramble-mailbox`
 (`probe_success`, `docs/monitoring.md`).
