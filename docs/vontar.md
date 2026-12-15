@@ -73,6 +73,7 @@ add-ons.
 | Audio, allow passthrough | off | Kodi decodes DTS and TrueHD itself |
 | Player, adjust display refresh rate | on start / stop | 24 fps film judders at 60 Hz |
 | Videos, default select action | Show information | A click opens the card, not playback |
+| Videos, library, show movie sets | on | Disc 1/Disc 2 folders and sequels fold into one tile |
 | Control, require authentication | off | catalog.py and the *arr call JSON-RPC without a password |
 | Control, allow remote control via HTTP | on, port 8080 | Same |
 
