@@ -6,7 +6,7 @@
   idleLock,
   ...
 }: let
-  # swaylock never tells logind, so apps that watch LockedHint (Bramble) miss the lock.
+  # swaylock never tells logind, so apps that watch LockedHint miss the lock.
   lockscreen = pkgs.writeShellApplication {
     name = "lockscreen";
     runtimeInputs = with pkgs; [swaylock systemd procps coreutils];
