@@ -139,6 +139,9 @@ in {
   telegram-desktop = sandboxed {
     package = pkgs.telegram-desktop;
     appId = "org.telegram.desktop";
+    # Own appId: the .desktop is DBusActivatable, so tg:// launches activate
+    # org.telegram.desktop; unowned, a second instance starts and drops the link.
+    dbus."org.telegram.desktop" = "own";
     dbus."org.mpris.MediaPlayer2.tdesktop" = "own";
     env.QT_QPA_PLATFORM = "wayland";
   };

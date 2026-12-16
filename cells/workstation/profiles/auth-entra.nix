@@ -86,7 +86,32 @@
     cp ${patchedHimmelblau.packages.o365}/bin/o365-url-handler $out/libexec/
     chmod +w $out/libexec/o365-url-handler
 
+    # t.me invites and usernames go to Telegram as tg://; other t.me paths (share, proxy,
+    # addstickers, …) and malformed ones stay with the browser.
     substituteInPlace $out/libexec/o365-url-handler \
+      --replace-fail \
+        'HOST="$(https_origin_host "$URL" || true)"' \
+        'HOST="$(https_origin_host "$URL" || true)"
+    case "$HOST" in
+      t.me|telegram.me)
+        tg_path="''${URL:8}"; tg_path="''${tg_path%%[?#]*}"
+        [[ "$tg_path" == */* ]] && tg_path="''${tg_path#*/}" || tg_path=""
+        IFS=/ read -r tg_a tg_b _ <<<"$tg_path"
+        tg=""
+        if [[ "$tg_a" =~ ^\+([A-Za-z0-9_-]+)$ ]]; then
+          tg="tg://join?invite=''${BASH_REMATCH[1]}"
+        elif [[ "$tg_a" == joinchat && "$tg_b" =~ ^[A-Za-z0-9_-]+$ ]]; then
+          tg="tg://join?invite=$tg_b"
+        elif [[ "$tg_a" =~ ^[A-Za-z][A-Za-z0-9_]{3,31}$ ]]; then
+          case "''${tg_a,,}" in
+            share|proxy|socks|login|boost|contact|invoice|addstickers|addemoji|addtheme|addlist|setlanguage|confirmphone) ;;
+            *)
+              tg="tg://resolve?domain=$tg_a"
+              [[ "$tg_b" =~ ^[0-9]+$ ]] && tg="$tg&post=$tg_b" ;;
+          esac
+        fi
+        [[ -n "$tg" ]] && exec gio open "$tg" ;;
+    esac' \
       --replace-fail \
         '  # Unknown/extension-less (e.g., many OneNote links) -> let the browser handle it' \
         '  case "$HOST" in
@@ -97,7 +122,7 @@
       esac'
 
     makeWrapper $out/libexec/o365-url-handler $out/bin/o365-url-handler \
-      --prefix PATH : ${lib.makeBinPath [xdgOpenShim pkgs.gawk]}
+      --prefix PATH : ${lib.makeBinPath [xdgOpenShim pkgs.gawk pkgs.glib]}
   '';
 
   o365UrlHandler = pkgs.symlinkJoin {
