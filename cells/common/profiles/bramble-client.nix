@@ -11,8 +11,21 @@ in
     ...
   }: let
     users = lib.filter (a: a.desktop) config.hive.accounts;
-    # The vault and its sync state; window.json.
-    dirs = [".local/share/app.bramble.desktop" ".config/app.bramble.desktop"];
+    # The vault and its sync state; window.json; the sync key (kernel keyring loses it on reboot).
+    dirs = [".local/share/app.bramble.desktop" ".config/app.bramble.desktop" ".local/share/keyrings"];
+    home = a:
+      if a.auth == "local"
+      then a.home
+      else "/home/${globals.entra.user.upn}";
+    # Passwordless: anyone with the disk can join the sync group as this laptop; entries stay sealed.
+    loginKeyring = pkgs.writeText "login.keyring" ''
+      [keyring]
+      display-name=Login
+      ctime=0
+      mtime=0
+      lock-on-idle=false
+      lock-after=false
+    '';
     # imladris's window: tunnel + its screen helper over one ssh, the viewer once x11vnc answers.
     sleepwalkerView = pkgs.writeShellApplication {
       name = "bramble-sleepwalker-view";
@@ -35,6 +48,21 @@ in
     };
   in {
     environment.systemPackages = [packages.bramble sleepwalkerView];
+
+    # Secret Service by D-Bus activation; no PAM, whose password sync would encrypt the keyring.
+    services.gnome.gnome-keyring.enable = true;
+    security.pam.services.login.enableGnomeKeyring = lib.mkForce false;
+
+    # Seeded once in /persist (C skips an existing file); a missing keyring would need a prompter.
+    systemd.tmpfiles.rules =
+      lib.concatMap (a: let
+        dir = "/persist${home a}/.local/share/keyrings";
+      in [
+        "d ${dir} 0700 ${a.owner} ${a.owner} -"
+        "C ${dir}/login.keyring 0600 ${a.owner} ${a.owner} - ${loginKeyring}"
+        "f ${dir}/default 0600 ${a.owner} ${a.owner} - login"
+      ])
+      users;
 
     # The relay is reached over ygg only, at home too; `vpn down yggdrasil` still stops it.
     systemd.services.yggdrasil = lib.mkIf config.services.yggdrasil.enable {
