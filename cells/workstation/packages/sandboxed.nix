@@ -144,6 +144,9 @@ in {
     dbus."org.telegram.desktop" = "own";
     dbus."org.mpris.MediaPlayer2.tdesktop" = "own";
     env.QT_QPA_PLATFORM = "wayland";
+    # /.flatpak-info makes tdesktop take its app id from FLATPAK_ID (Platform::start);
+    # unset, the id is empty and the bus name above is never claimed.
+    env.FLATPAK_ID = "org.telegram.desktop";
   };
 
   # nixpkgs' slack rpath has no libva, so Chromium's va_stubs fail to
