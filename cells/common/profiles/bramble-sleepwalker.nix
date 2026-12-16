@@ -69,7 +69,8 @@ in
           StateDirectoryMode = "0700";
           RuntimeDirectory = "bramble-sleepwalker";
           ExecStart = "${pkgs.dbus}/bin/dbus-run-session --dbus-daemon=${pkgs.dbus}/bin/dbus-daemon -- ${session}";
-          Restart = "on-failure";
+          # Closing its window over VNC ends the app with status 0.
+          Restart = "always";
           RestartSec = 30;
         };
     };
