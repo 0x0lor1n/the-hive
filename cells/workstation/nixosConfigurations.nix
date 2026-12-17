@@ -158,7 +158,7 @@ in {
   penrose = mkHost {
     hostKey = "penrose";
     base = workstation;
-    hardware = intelLaptop ++ [p.host-penrose p.device-battery-dell-ec p.device-gpu-quadro-m620 p.gaming-heroic];
+    hardware = intelLaptop ++ [p.host-penrose p.device-battery-dell-ec p.device-gpu-quadro-m620 p.gaming-heroic p.gaming-steam];
     encryption = zfsNative;
   };
 
