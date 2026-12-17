@@ -46,8 +46,18 @@ in
         exec ssh -t -o ExitOnForwardFailure=yes -L 5901:localhost:5901 imladris sudo bramble-sleepwalker-screen
       '';
     };
+    # imladris's clipboard into this one. Two ssh: under -t the sudo prompt would land in the pipe.
+    sleepwalkerPaste = pkgs.writeShellApplication {
+      name = "bramble-sleepwalker-paste";
+      runtimeInputs = [pkgs.wl-clipboard];
+      text = ''
+        ssh -t imladris 'umask 077; sudo bramble-sleepwalker-clip > /dev/shm/bramble-clip'
+        ssh imladris 'cat /dev/shm/bramble-clip; rm -f /dev/shm/bramble-clip' | wl-copy
+        echo "bramble-sleepwalker-paste: copied, Ctrl+V"
+      '';
+    };
   in {
-    environment.systemPackages = [packages.bramble sleepwalkerView];
+    environment.systemPackages = [packages.bramble sleepwalkerView sleepwalkerPaste];
 
     # Secret Service by D-Bus activation; no PAM, whose password sync would encrypt the keyring.
     services.gnome.gnome-keyring.enable = true;

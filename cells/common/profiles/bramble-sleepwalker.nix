@@ -42,8 +42,14 @@ in
         -p JoinsNamespaceOf=bramble-sleepwalker.service -E DISPLAY=${display} \
         ${lib.getExe pkgs.xdotool} type --delay 20 --file -
     '';
+    # Prints the app's clipboard (a pairing code copied with Ctrl+C). Reading it does not crash it.
+    clip = pkgs.writeShellScriptBin "bramble-sleepwalker-clip" ''
+      exec systemd-run --pipe --wait --quiet --collect -p User=bramble -p PrivateTmp=yes \
+        -p JoinsNamespaceOf=bramble-sleepwalker.service -E DISPLAY=${display} \
+        ${lib.getExe pkgs.xclip} -o -selection clipboard
+    '';
   in {
-    environment.systemPackages = [screen typeCode];
+    environment.systemPackages = [screen typeCode clip];
 
     systemd.services.bramble-sleepwalker = {
       description = "bramble-sleepwalker";
