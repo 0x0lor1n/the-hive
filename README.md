@@ -66,6 +66,7 @@ cells/workstation  hosts: nixosConfigurations, disks, desktop profiles, home-man
 cells/deck         the shell + terminal toolkit: homeModules shared by every account on every workstation
 cells/repo         the deploy shell, pinned agent tooling
 cells/wintermute   coreboot tooling for the Latitude 5580; read by no host
+cells/android      Android build shell (SDK, NDK, Rust targets, signing); read by no host
 ```
 
 Blocks are `{ inputs, cell, system, ... }`. `inputs.pkgs` is the one nixpkgs

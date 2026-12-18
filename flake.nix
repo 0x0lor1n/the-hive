@@ -79,7 +79,8 @@
       nixosConfigurations = nodes // workstations;
       devShells.x86_64-linux =
         ren.get self [["repo" "devshells"]]
-        // ren.get self [["wintermute" "devshells"]];
+        // ren.get self [["wintermute" "devshells"]]
+        // ren.get self [["android" "devshells"]];
       packages.x86_64-linux = ren.get self [["wintermute" "packages"]];
       # `agenix` (agenix-rekey CLI) runs `nix run .#agenix-rekey.<system>.<app>`.
       agenix-rekey = ren.get self [["repo" "agenixRekey"]];
