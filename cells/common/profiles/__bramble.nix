@@ -1,4 +1,4 @@
-# Shared by the bramble-*.nix profiles: packages from the fork, ports, unit hardening.
+# Shared by the bramble-*.nix profiles: upstream packages, ports, unit hardening.
 {inputs}: let
   inherit (inputs) bramble;
   # Cell pkgs, not the host's: host overlays would rebuild all three.

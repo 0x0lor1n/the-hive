@@ -18,11 +18,12 @@ Render after editing `bramble.d2`:
 | `bramble-mailbox` | minas-tirith | mailbox, port 7401 |
 | `bramble-sleepwalker` | imladris | headless member, the vault's backup |
 
-The package is built from our fork
-[0x0lor1n/bramble](https://github.com/0x0lor1n/bramble), branch `hive`,
-pinned by commit in `cells/common/flake.nix`. Over upstream it adds: a CSP
-that lets the desktop app reach a relay over `ws://` and `http://`, an ICE
-URL that follows the relay field, Nix packages for relay and mailbox.
+The packages come from upstream
+[bramble-sh/bramble](https://github.com/bramble-sh/bramble), pinned to a
+desktop release commit in `cells/common/flake.nix`. The Android app is
+built by hand from our fork
+[0x0lor1n/bramble](https://github.com/0x0lor1n/bramble), branch
+`android-cleartext-ygg`.
 
 ## Network
 
