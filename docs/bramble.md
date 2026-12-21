@@ -28,20 +28,19 @@ Both services ask for a token. The tokens come from the agenix generators
 `secrets/generated/minas-tirith/`. The relay takes its token in the URL, as
 `?token=`.
 
-Devices sync over a connection to each other, not through the relay. The
-relay runs without STUN/TURN, so its `/ice-servers` answers an empty list
-and devices connect to each other directly. Two laptops on different
-networks do that over UDP between their ygg addresses, and their firewall
-needs no inbound port for it. The phone is the exception: it syncs through
-the relay only.
+Devices sync over a connection to each other, not through the relay. Two
+laptops on different networks do that over UDP between their ygg
+addresses. The phone is the exception: it syncs through the relay only.
 
 ## First device
+
+*Initialized from the KeePassXC database (.kdbx).*
 
 The first device is set up by hand, because there is no other device yet
 to pair with. On elster, once:
 
 1. Create a vault, then Import → KeePass (.kdbx) from
-   `~/.local/share/keepassxc/`. Import only reads the file.
+   `~/.local/share/keepassxc/`.
 2. Settings → Sync → Devices → Advanced:
    - Nostr relay URL: `ws://[<ygg addr>]:7400/?token=<relay token>`
    - TURN / ICE servers URL: the same with `http://` and `/ice-servers`
@@ -56,9 +55,6 @@ ssh -G minas-tirith-ygg | awk '/^hostname /{print $2}'
 rage -d -i "secrets/$(uname -n)-nix-rage.pub" \
   secrets/generated/minas-tirith/bramble-relay-token.age
 ```
-
-These values are typed only this once, because every device paired later
-gets relay, ICE URL and token from the pairing code.
 
 ## imladris joins
 
