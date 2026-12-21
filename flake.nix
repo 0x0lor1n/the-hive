@@ -66,6 +66,15 @@
               in {
                 nix = prev.nixVersions."nix_${l.versions.major pluginsNix}_${l.versions.minor pluginsNix}";
               })
+              # rage >= 0.13 writes p256tagv2 stanzas, which 1.0.1 cannot open.
+              # Foxboron/age-plugin-tpm#52; drop once a release carries it.
+              (_final: prev: {
+                age-plugin-tpm = prev.age-plugin-tpm.overrideAttrs (old: {
+                  patches = (old.patches or []) ++ [./nix/age-plugin-tpm-p256tagv2.patch];
+                  vendorHash = "sha256-3mowMNt8brgxyxagoDRZpO2CFlyG2FbyPhTXnWBbWmU=";
+                  meta = old.meta // {broken = false;};
+                });
+              })
             ];
           };
         };
