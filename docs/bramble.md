@@ -105,9 +105,9 @@ only gate. Every device that was ever paired holds both tokens, so a
 device removed from the sync group still passes that gate
 ([A lost device](#a-lost-device)).
 
-The last row has one more consequence. A copy of a disk or dataset also
-holds the sealed vault, so the master password can be guessed against it
-offline.
+With the sync keys from the last row, a copy can join the sync group as
+that device and remove the others from it. It also holds the sealed vault,
+so the master password can be guessed against it offline.
 
 ## A lost device
 
