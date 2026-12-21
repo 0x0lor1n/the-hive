@@ -154,6 +154,8 @@ in {
       p.photos-immich
       # Bramble member that never sleeps (vault backup)
       common.bramble-sleepwalker
+      # Grayjay member that never sleeps (subscriptions backup)
+      common.grayjay-sleepwalker
     ];
   };
 }
