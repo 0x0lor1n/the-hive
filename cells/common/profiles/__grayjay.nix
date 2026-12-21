@@ -1,8 +1,34 @@
 # Shared by the grayjay-*.nix profiles: packages built from the grayjay-desktop input, ports, unit hardening.
 {inputs}: let
   inherit (inputs) pkgs grayjay-desktop;
+  inherit (pkgs) lib;
+  # Upstream's release number; App.Version is the AssemblyVersion minor.
+  version = lib.pipe "${grayjay-desktop}/app.grayjay.Grayjay.metainfo.xml" [
+    builtins.readFile
+    (lib.splitString "\n")
+    (map (builtins.match " *<release version=\"([0-9]+)\".*"))
+    (lib.findFirst (m: m != null) (throw "grayjay: no release in metainfo"))
+    lib.head
+  ];
+  # frontend and libcurlshim take version and src from this argument.
+  base = {
+    inherit (pkgs.grayjay) pname meta;
+    inherit version;
+    src = grayjay-desktop;
+  };
 in {
   packages = {
+    grayjay =
+      (pkgs.grayjay.override {
+        grayjay-frontend = pkgs.grayjay-frontend.override {grayjay = base;};
+        grayjay-libcurlshim = pkgs.grayjay-libcurlshim.override {grayjay = base;};
+      }).overrideAttrs (old: {
+        inherit version;
+        src = grayjay-desktop;
+        patches = (old.patches or []) ++ [./grayjay-relay-env.patch];
+        versionForDotnet = "${version}.0.0.0";
+        dotnetBuildFlags = ["-p:AssemblyVersion=1.${version}.0.0"];
+      });
     grayjay-relay = pkgs.buildDotnetModule {
       pname = "grayjay-relay";
       # Passed to NuGet as Version, which must be SemVer.

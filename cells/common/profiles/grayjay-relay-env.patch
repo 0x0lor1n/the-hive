@@ -1,0 +1,25 @@
+--- a/Grayjay.ClientServer/States/StateSync.cs	2026-12-21 16:12:38.231700657 +0100
++++ b/Grayjay.ClientServer/States/StateSync.cs	2026-12-21 16:12:38.274700645 +0100
+@@ -25,8 +25,8 @@
+     public SyncService? SyncService { get; private set; }
+     public event Action<string>? DeviceRemoved;
+     public event Action<string, SyncSession>? DeviceUpdatedOrAdded;
+-    public const string RelayServer = "relay.grayjay.app";
+-    public const string RelayPublicKey = "xGbHRzDOvE6plRbQaFgSen82eijF+gxS0yeUaeEErkw=";
++    public static readonly string? RelayServer = Environment.GetEnvironmentVariable("GRAYJAY_RELAY_SERVER");
++    public static readonly string? RelayPublicKey = Environment.GetEnvironmentVariable("GRAYJAY_RELAY_PUBLIC_KEY");
+     public const string ServiceName = "_gsync._tcp.local";
+ 
+     private static readonly SyncHandlers _handlers = new GrayjaySyncHandlers();
+@@ -40,6 +40,11 @@
+     {
+         if (SyncService != null)
+             throw new Exception("Already started.");
++        if (string.IsNullOrEmpty(RelayServer) || string.IsNullOrEmpty(RelayPublicKey))
++        {
++            Logger.w(nameof(StateSync), "GRAYJAY_RELAY_SERVER or GRAYJAY_RELAY_PUBLIC_KEY unset, sync not started");
++            return;
++        }
+ 
+         SyncService = new SyncService(ServiceName, RelayServer, RelayPublicKey, APP_ID, new StoreBasedSyncDatabaseProvider(), new SyncServiceSettings
+         {

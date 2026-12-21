@@ -204,7 +204,7 @@ in {
 
   # autoPatchelfHook rewrites DT_NEEDED only, so CEF's dlopen(libpulse) misses
   # and audio drops to ALSA; without PULSE_PROP the stream says "Chromium".
-  grayjay = pkgs.grayjay.overrideAttrs (old: {
+  grayjay = inputs.cells.common.packages.grayjay.overrideAttrs (old: {
     makeWrapperArgs =
       (old.makeWrapperArgs or [])
       ++ [

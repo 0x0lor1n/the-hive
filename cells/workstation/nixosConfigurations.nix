@@ -93,6 +93,8 @@
       p.cpu-governor
       # Bramble desktop, its vault persisted per desktop account
       common.bramble-client
+      # Grayjay sync through the relay on minas-tirith
+      common.grayjay-client
     ];
 
   # Hardware: exactly one per host.
