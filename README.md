@@ -41,7 +41,7 @@ generators -- `docs/secrets.md`.
 
 ## Bramble
 
-Password manager on trial: desktop app on the laptops, relay and mailbox on
+Password manager: desktop app on the laptops, relay and mailbox on
 minas-tirith, an always-on member on imladris. See `docs/bramble.md`.
 
 ## Docs
@@ -54,7 +54,7 @@ docs/keys/                   keybindings (Russian); docs/cheatsheets/ printable
 docs/nas-*.md                imladris: hardware, ZFS layout, vs Synology
 docs/monitoring.md           dashboards, alerts, textfile metrics, backup tiers, 10G link
 docs/vontar.md               the Android TV box: what is set by hand (iperf3, Kodi, TorrServe)
-docs/bramble.md              password manager: hosts, first device, pairing imladris, mailbox
+docs/bramble.md              password manager: hosts, pairing imladris, who can do what, a lost device
 ```
 
 ## Layout

@@ -1,9 +1,10 @@
 # Bramble
 
-Password manager on trial beside KeePassXC. The desktop app runs on elster
-and penrose, a headless copy on imladris keeps the vault always online and
-backed up, relay and mailbox run on minas-tirith. Every Bramble file in the
-repo is `cells/common/profiles/*bramble*.nix`; packages and ports sit in
+Password manager. It replaced KeePassXC and a `.kdbx` that Syncthing
+carried between the devices. The desktop app runs on elster and penrose, a
+headless copy on imladris keeps the vault always online and backed up,
+relay and mailbox run on minas-tirith. Every Bramble file in the repo is
+`cells/common/profiles/*bramble*.nix`; packages and ports sit in
 `__bramble.nix`.
 
 ![Bramble hosts and traffic](bramble.svg)
@@ -20,10 +21,7 @@ Render after editing `bramble.d2`:
 
 The packages come from upstream
 [bramble-sh/bramble](https://github.com/bramble-sh/bramble), pinned to a
-desktop release commit in `cells/common/flake.nix`. The Android app is
-built by hand from our fork
-[0x0lor1n/bramble](https://github.com/0x0lor1n/bramble), branch
-`android-cleartext-ygg`.
+desktop release commit in `cells/common/flake.nix`.
 
 ## Network
 
@@ -31,7 +29,8 @@ Relay and mailbox listen on the LAN (trusted `br-lan`) and on `ygg0`; the
 WAN reaches neither. Laptops and the phone use the router's ygg address
 everywhere, at home too, so one set of URLs works on any network. Cleartext
 `ws://` and `http://` are fine on that path: yggdrasil encrypts it end to
-end.
+end. imladris uses the same address but runs no yggdrasil node: its
+requests cross the LAN to the router unencrypted, tokens included.
 
 | | LAN | yggdrasil |
 | --- | --- | --- |
@@ -41,8 +40,10 @@ end.
 Both take a token: agenix generators `bramble-relay-token` and
 `bramble-mailbox-token`, in `secrets/generated/minas-tirith/`. The relay URL
 carries its token as `?token=`. The relay runs without STUN/TURN, so its
-`/ice-servers` answers an empty list and peers connect directly, UDP between
-their ygg addresses; the laptops' firewall needs no inbound port for it.
+`/ice-servers` answers an empty list and devices connect to each other
+directly. Two laptops on different networks do that over UDP between their
+ygg addresses; their firewall needs no inbound port for it. The phone syncs
+through the relay only.
 
 ## First device
 
@@ -84,8 +85,9 @@ Auto-lock timeout stays at `Until Bramble quits`.
 
 The keyring has no password, so it opens at start without one. It holds
 the device's sync keys, not the vault key: a copy of the dataset (disk or
-snapshot) can join the sync group as imladris and revoke the other devices,
-but opens no entry. After such a loss, revoke imladris from another device.
+snapshot) can join the sync group as imladris and remove the other devices
+from it, but opens no entry. After such a loss, see
+[A lost device](#a-lost-device).
 
 The window, for pairing and for the unlock. From elster or penrose:
 
@@ -125,17 +127,64 @@ vault has a sync group): Settings → Sync → Mailbox → Self-hosted, server
 `secrets/generated/minas-tirith/bramble-mailbox-token.age`. The setting
 syncs to every paired device.
 
+## Who can do what
+
+Entries are encrypted on the devices under the vault key, which the master
+password opens. Relay and mailbox carry ciphertext only.
+
+| who | gets | does not get |
+| --- | --- | --- |
+| the WAN | nothing: no port is open | |
+| any yggdrasil node | `/` and `/health` | the rest, without a token |
+| a token holder | a connection to relay and mailbox | a sync session, data |
+| root on minas-tirith | both tokens, who syncs when | entries |
+| root on imladris | every entry while the vault is open | |
+| a copy of a disk or dataset | that device's sync keys | entries |
+
+On `ygg0` both ports are open to the whole mesh, so there the token is the
+only gate. Every device that was ever paired holds both tokens.
+
+A copy of a disk or dataset also holds the sealed vault, so the master
+password can be guessed against it offline.
+
+## A lost device
+
+On another device: Settings → Sync, the lost device's menu → Remove. It
+stops syncing with the rest. It keeps its copy of the vault and both
+tokens, which let it connect to relay and mailbox but not sync.
+
+To shut it out of those too, replace both tokens. For the mailbox,
+upstream's order is the app first, the server second
+(`services/mailbox/README.md` there).
+
+If the master password may be known, Settings → Security → Rotate secret
+gives the vault a new key for what is saved from then on. Every other
+device then pairs again: Settings → Sync → Pair again.
+
+## When something is down
+
+| down | still works | stops |
+| --- | --- | --- |
+| minas-tirith | every device on its own copy | all sync |
+| imladris, or its vault locked | sync between the others | the backup |
+| mailbox | sync between devices online together | changes for one offline |
+| yggdrasil on a laptop | its own copy | its sync |
+
+Changes made meanwhile go out when the devices meet again.
+
 ## Check
 
 ```sh
 ssh minas-tirith systemctl is-active bramble-relay bramble-mailbox
 ssh imladris systemctl is-active bramble-sleepwalker
-ssh imladris "journalctl -b -u bramble-sleepwalker -o cat -g 'ICE.*: connected'"
+ssh imladris 'journalctl -o cat -g "ICE.*: connected" \
+  _SYSTEMD_INVOCATION_ID=$(systemctl show -P InvocationID bramble-sleepwalker)'
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.10.1:7400/
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.10.1:7401/health
 ```
 
 Expected: `active` three times, `ICE connection state changed: connected`
-after the manual unlock, `200` twice.
+after the manual unlock, `200` twice. The journal line comes from the
+unit's current run; none means the vault is still locked.
 Prometheus probes both as `bramble-relay` and `bramble-mailbox`
 (`probe_success`, `docs/monitoring.md`).

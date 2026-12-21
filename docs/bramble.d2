@@ -8,7 +8,6 @@ classes: {
   ours: {style: {fill: "#16161d"; stroke: "#98bb6c"; font-color: "#dcd7ba"; stroke-width: 2}}
   grp: {style: {fill: "#16161d"; stroke: "#363646"; font-color: "#727169"}}
   perimeter: {style: {fill: "#1f1f28"; stroke: "#7e9cd8"; font-color: "#7e9cd8"; stroke-width: 2; stroke-dash: 4}}
-  target: {style: {fill: "#16161d"; stroke: "#727169"; font-color: "#727169"; stroke-dash: 3}}
   note: {style: {fill: "#16161d"; stroke: "#e6c384"; font-color: "#e6c384"; stroke-dash: 2}}
 }
 
@@ -39,7 +38,7 @@ wan: internet {
 
 elster: elster (laptop)\nyggdrasil at boot {class: box}
 penrose: penrose (laptop)\nyggdrasil at boot {class: box}
-phone: phone (Android)\nnot yet {class: target}
+phone: phone (Android)\nyggdrasil app\nrelay only {class: box}
 
 (* -> *)[*].style.font-color: "#dcd7ba"
 (* <-> *)[*].style.font-color: "#dcd7ba"
@@ -52,9 +51,10 @@ legend: "green: signalling, ws  |  yellow: mailbox, http  |  blue: WebRTC, UDP, 
 
 elster -> home.router.relay {style.stroke: "#98bb6c"}
 penrose -> home.router.relay {style.stroke: "#98bb6c"}
-phone -> home.router.relay {style: {stroke: "#727169"; stroke-dash: 3}}
+phone -> home.router.relay {style.stroke: "#98bb6c"}
 elster -> home.router.mailbox {style.stroke: "#e6c384"}
 penrose -> home.router.mailbox {style.stroke: "#e6c384"}
+phone -> home.router.mailbox {style.stroke: "#e6c384"}
 home.nas.client -> home.router.relay {style.stroke: "#98bb6c"}
 home.nas.client -> home.router.mailbox {style.stroke: "#e6c384"}
 
