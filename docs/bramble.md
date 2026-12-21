@@ -141,3 +141,31 @@ passwords away. What stops is sync or the backup.
 | yggdrasil on a laptop | its own copy | its sync |
 
 Changes made meanwhile go out when the devices meet again.
+
+## Restore from a snapshot
+
+A deleted entry is deleted on every device, and the app has no undo for
+it. It comes back from a snapshot of imladris's vault, opened as a second
+vault next to the current one. A snapshot taken while imladris was locked
+holds the vault as of its last sync, which may be older than the
+snapshot's date.
+
+As root on imladris, pack the snapshot into the app's backup format:
+
+```sh
+snap=autosnap_2026-12-20_00:00:08_daily
+cd "/var/lib/bramble-sleepwalker/.zfs/snapshot/$snap"
+cd .local/share/app.bramble.desktop
+d=$(mktemp -d)
+cp vaults/*.vlt "$d/vault.bramble"
+cp -r blobs/* "$d/blobs"
+cd "$d"
+nix shell nixpkgs#zip -c zip -0 -X -D -r restored.bramble vault.bramble blobs
+```
+
+Copy `restored.bramble` to a laptop. In the app there: vault switcher →
+Add a vault → Restore from backup, with the master password from the
+snapshot's date. The restored vault does not sync, so an entry reaches
+the other devices only after Move to another vault, on the entry itself,
+puts it into the current vault. Then delete the restored vault and the
+files.
