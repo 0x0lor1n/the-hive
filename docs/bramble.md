@@ -3,17 +3,11 @@
 Password manager. It replaced KeePassXC and a `.kdbx` that Syncthing
 carried between the devices.
 
-Every device holds a full copy of the vault and syncs changes with the
-others. Two services on the router help with that: the relay is where
-devices meet to pair and to start a sync, and the mailbox holds changes for
-a device that is offline. imladris is one more device, always on, and its
-copy is the backup.
-
 ![Bramble hosts and traffic](bramble.svg)
 
 | profile | hosts | runs |
 | --- | --- | --- |
-| `bramble-client` | elster, penrose | desktop app, yggdrasil at boot |
+| `bramble-client` | elster, penrose | desktop app |
 | `bramble-relay` | minas-tirith | relay, port 7400 |
 | `bramble-mailbox` | minas-tirith | mailbox, port 7401 |
 | `bramble-sleepwalker` | imladris | headless member, the vault's backup |
@@ -24,17 +18,10 @@ Every device reaches the relay and the mailbox at one address, the router's
 yggdrasil address. Laptops and the phone use it at home as well, so the
 same URLs work on any network. Since yggdrasil encrypts end to end, plain
 `ws://` and `http://` are enough on that path. The exception is imladris:
-it uses the same address but runs no yggdrasil node, so its requests cross
-the LAN to the router unencrypted, tokens included. Neither service is
+it uses the same address but runs no yggdrasil node, so it reaches that
+address over the LAN, through the router's trusted LAN interface, and its
+requests cross the LAN unencrypted, tokens included. Neither service is
 reachable from the internet.
-
-Inside the LAN the same ports also answer on the router's LAN address. No
-device is configured with it, but the commands in [Check](#check) use it.
-
-| | LAN | yggdrasil |
-| --- | --- | --- |
-| relay | `ws://192.168.10.1:7400` | `ws://[<ygg addr>]:7400` |
-| mailbox | `http://192.168.10.1:7401` | `http://[<ygg addr>]:7401` |
 
 Both services ask for a token. The tokens come from the agenix generators
 `bramble-relay-token` and `bramble-mailbox-token` and are kept in
@@ -88,10 +75,9 @@ The repo holds no master password, so imladris cannot unlock the vault by
 itself. After every start of the unit (reboot, deploy, crash) the vault
 waits at the lock screen, and imladris does not sync until someone unlocks
 it by hand in the viewer below. Nothing announces the restart, and the
-unit is `active` whether the vault is locked or not, so use the journal
-line in [Check](#check) to tell. For the vault to stay open until the next
-restart, Settings → General → Auto-lock timeout stays at
-`Until Bramble quits`.
+unit is `active` whether the vault is locked or not. For the vault to
+stay open until the next restart, Settings → General → Auto-lock timeout
+stays at `Until Bramble quits`.
 
 The keyring, unlike the vault, has no password, so it opens at start
 without one. What that exposes is limited by what the keyring holds: the
@@ -198,22 +184,3 @@ passwords away. What stops is sync or the backup.
 | yggdrasil on a laptop | its own copy | its sync |
 
 Changes made meanwhile go out when the devices meet again.
-
-## Check
-
-```sh
-ssh minas-tirith systemctl is-active bramble-relay bramble-mailbox
-ssh imladris systemctl is-active bramble-sleepwalker
-ssh imladris 'journalctl -o cat -g "ICE.*: connected" \
-  _SYSTEMD_INVOCATION_ID=$(systemctl show -P InvocationID bramble-sleepwalker)'
-curl -s -o /dev/null -w '%{http_code}\n' http://192.168.10.1:7400/
-curl -s -o /dev/null -w '%{http_code}\n' http://192.168.10.1:7401/health
-```
-
-Expected: `active` three times, then the line `ICE connection state
-changed: connected`, then `200` twice. The journal query reads only the
-unit's current run, and the line appears only after the manual unlock, so
-no line means the vault is still locked.
-
-Prometheus probes relay and mailbox as `bramble-relay` and
-`bramble-mailbox` (`probe_success`, `docs/monitoring.md`).
