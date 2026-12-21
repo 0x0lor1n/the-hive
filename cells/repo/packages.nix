@@ -108,6 +108,8 @@ in {
       hash = "sha256-qYVkFLS6G4Tf1NmD9B3kJkyb47XREoVE65EqBtbzzjs=";
     };
     cargoHash = "sha256-2lwLPia3v7xagKsrCpayixZMmOqX15qrjsVP8/RQCXE=";
+    # libsqlite3-sys links the system lib; nixpkgs' sqlite no longer reaches the linker implicitly.
+    buildInputs = [pkgs.sqlite];
     # Upstream tests touch $HOME / network; smoke-checked in the devshell instead.
     doCheck = false;
     meta.mainProgram = "rtk";
