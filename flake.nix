@@ -8,7 +8,7 @@
     # the rev is copied here and in cells/{server,repo}/flake.nix; the
     # nixpkgs-sync lefthook check fails the commit if they drift. Bump with
     # `nix flake update chaotic` in cells/workstation, then paste the rev.
-    nixpkgs.url = "github:NixOS/nixpkgs/1c89083e451e891152365b799595cf7790a43325";
+    nixpkgs.url = "github:NixOS/nixpkgs/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6";
     ren.url = "gitlab:rensa-nix/core/v0.2.0?dir=lib";
     # Pinned by rev on purpose: colmenaHive below reads colmena's internal
     # __schema from this source and the CLI (same input, in the devshell)
