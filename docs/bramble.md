@@ -18,15 +18,10 @@ Every device reaches the relay and the mailbox at one address, the router's
 yggdrasil address. Laptops and the phone use it at home as well, so the
 same URLs work on any network. Since yggdrasil encrypts end to end, plain
 `ws://` and `http://` are enough on that path. The exception is imladris:
-it uses the same address but runs no yggdrasil node, so it reaches that
-address over the LAN, through the router's trusted LAN interface, and its
-requests cross the LAN unencrypted, tokens included. Neither service is
-reachable from the internet.
+it uses the same address but runs no yggdrasil node, so its requests cross
+the LAN unencrypted, tokens included.
 
-Both services ask for a token. The tokens come from the agenix generators
-`bramble-relay-token` and `bramble-mailbox-token` and are kept in
-`secrets/generated/minas-tirith/`. The relay takes its token in the URL, as
-`?token=`.
+Both services ask for a token, kept in `secrets/generated/minas-tirith/`.
 
 Devices sync over a connection to each other, not through the relay. Two
 laptops on different networks do that over UDP between their ygg
@@ -36,36 +31,20 @@ addresses. The phone is the exception: it syncs through the relay only.
 
 *Initialized from the KeePassXC database (.kdbx).*
 
-The first device is set up by hand, because there is no other device yet
-to pair with. On elster, once:
+On elster, once:
 
-1. Create a vault, then Import → KeePass (.kdbx) from
-   `~/.local/share/keepassxc/`.
+1. Create a vault, then Import → KeePass (.kdbx).
 2. Settings → Sync → Devices → Advanced:
    - Nostr relay URL: `ws://[<ygg addr>]:7400/?token=<relay token>`
    - TURN / ICE servers URL: the same with `http://` and `/ice-servers`
-     before `?token=`; the app fills it from the relay field unless it was
-     edited by hand
-
-Step 2 needs two values, the router's ygg address and the relay token. The
-local account prints them in the devshell, and `rage` asks for the TPM PIN:
-
-```sh
-ssh -G minas-tirith-ygg | awk '/^hostname /{print $2}'
-rage -d -i "secrets/$(uname -n)-nix-rage.pub" \
-  secrets/generated/minas-tirith/bramble-relay-token.age
-```
+     before `?token=`
 
 ## imladris joins
 
-imladris runs the same desktop app as the laptops, but it has no screen, so
-`bramble-sleepwalker.service` starts the app hidden under Xvfb. The app
-runs inside a D-Bus session with gnome-keyring, because in the kernel
-keyring the device's sync key does not survive a reboot, and sync then
-stops with `this device's sync key is missing`. HOME is
-`/var/lib/bramble-sleepwalker` on the dataset
-`fast/services/bramble-sleepwalker`, so vault, keyring and config are
-snapshotted hourly by sanoid and copied to warm1.
+imladris runs the same desktop app as the laptops, hidden, as
+`bramble-sleepwalker.service`. Its vault, keyring and config live on
+`fast/services/bramble-sleepwalker`, so they are snapshotted hourly by
+sanoid and copied to warm1.
 
 The repo holds no master password, so imladris cannot unlock the vault by
 itself. After every start of the unit (reboot, deploy, crash) the vault
@@ -76,11 +55,8 @@ stay open until the next restart, Settings → General → Auto-lock timeout
 stays at `Until Bramble quits`.
 
 The keyring, unlike the vault, has no password, so it opens at start
-without one. What that exposes is limited by what the keyring holds: the
-device's sync keys, not the vault key. A copy of the dataset (disk or
-snapshot) can therefore join the sync group as imladris and remove the
-other devices from it, but it opens no entry. After such a loss, see
-[A lost device](#a-lost-device).
+without one. What a copy of it gives away is in
+[Who can do what](#who-can-do-what).
 
 Both the unlock and a pairing need the app's window. To open it, from
 elster or penrose:
@@ -89,17 +65,9 @@ elster or penrose:
 bramble-sleepwalker-view
 ```
 
-The command opens one ssh connection to imladris. That connection carries
-the tunnel to port 5901 and runs `sudo bramble-sleepwalker-screen` there,
-which gives the app window plus x11vnc on imladris's loopback. The viewer
-opens once x11vnc answers. Closing the viewer ends the session, and x11vnc
-with it.
-
 To unlock, type the master password in the viewer. To pair, open
-Settings → Sync → Join a device there. The pairing code cannot be pasted:
-a clipboard pushed by the viewer crashes the app (WebKitGTK under Xvfb),
-so x11vnc runs with `-nosel` and the viewer's clipboard never reaches it.
-A helper types the code as keystrokes instead. Put the code in
+Settings → Sync → Join a device there. The pairing code cannot be pasted,
+because a paste crashes the app, so a helper types it instead. Put the code in
 `/dev/shm/bramble-code` on imladris, click the code field in the viewer,
 then on imladris:
 
@@ -108,27 +76,20 @@ sudo bramble-sleepwalker-type < /dev/shm/bramble-code
 rm /dev/shm/bramble-code
 ```
 
-The code goes through a file because sudo asks for a password, so stdin
-cannot come straight through ssh.
-
 ## Mailbox
 
 The mailbox keeps changes for a device that is offline and deletes each one
-once every device has it, so its data is not a backup. While imladris runs,
-most changes reach the others through it anyway, so the mailbox matters
-for the time imladris is down.
+once every device has it, so its data is not a backup.
 
 The mailbox is set on one device only, because the setting syncs to every
 paired device. Do it after the first pairing: the fields stay disabled
 until the vault has a sync group. Settings → Sync → Mailbox → Self-hosted,
-server `http://[<ygg addr>]:7401`, token from
-`secrets/generated/minas-tirith/bramble-mailbox-token.age`.
+server `http://[<ygg addr>]:7401` and the mailbox token.
 
 ## Who can do what
 
 Entries are encrypted on the devices under the vault key, which the master
-password opens, so relay and mailbox carry ciphertext only. The table
-lists who gets what, from the outside in.
+password opens, so relay and mailbox carry ciphertext only.
 
 | who | gets | does not get |
 | --- | --- | --- |
