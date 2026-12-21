@@ -1,16 +1,9 @@
 # Bramble
 
 Password manager. It replaced KeePassXC and a `.kdbx` that Syncthing
-carried between the devices. The desktop app runs on elster and penrose, a
-headless copy on imladris keeps the vault always online and backed up,
-relay and mailbox run on minas-tirith. Every Bramble file in the repo is
-`cells/common/profiles/*bramble*.nix`; packages and ports sit in
-`__bramble.nix`.
+carried between the devices.
 
 ![Bramble hosts and traffic](bramble.svg)
-
-Render after editing `bramble.d2`:
-`nix run nixpkgs#d2 -- --layout elk --pad 20 docs/bramble.d2 docs/bramble.svg`.
 
 | profile | hosts | runs |
 | --- | --- | --- |
@@ -18,10 +11,6 @@ Render after editing `bramble.d2`:
 | `bramble-relay` | minas-tirith | relay, port 7400 |
 | `bramble-mailbox` | minas-tirith | mailbox, port 7401 |
 | `bramble-sleepwalker` | imladris | headless member, the vault's backup |
-
-The packages come from upstream
-[bramble-sh/bramble](https://github.com/bramble-sh/bramble), pinned to a
-desktop release commit in `cells/common/flake.nix`.
 
 ## Network
 

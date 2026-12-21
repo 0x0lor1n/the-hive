@@ -10,6 +10,7 @@ One flake for the fleet, on [rensa](https://gitlab.com/rensa-nix/). Ported from
 | imladris | NAS | MSI B250M PRO-VD, Intel i5-6600T | ZFS `tank` (3x IronWolf raidz1) + `fast` (3x NVMe raidz1), sanoid + warm backup, TorrServer |
 | elster | workstation, work | HP ZBook Firefly 16 G10 | dwl desktop, Entra login |
 | penrose | workstation, home | Dell Latitude 5580 | under maintenance |
+| pip-boy | phone, not in the flake | Pixel 8a, CalyxOS (Android 15) | Bramble (relay only), yggdrasil app |
 
 Every host: impermanence (ephemeral root, state in `/state` and `/persist`).
 Storage: ZFS with native encryption and TPM-sealed unlock on the workstations

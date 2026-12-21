@@ -1,65 +1,66 @@
-# Render: d2 --layout elk --pad 20 docs/bramble.d2 docs/bramble.svg
+# Render (elk; the widths below keep every arrow straight):
+#   d2 --layout elk --pad 40 --elk-nodeNodeBetweenLayers 65 \
+#     --elk-edgeNodeBetweenLayers 20 \
+#     --elk-padding '[top=5,left=40,bottom=40,right=40]' \
+#     docs/bramble.d2 docs/bramble.svg && chmod 664 docs/bramble.svg
 # Kanagawa wave, as cells/common/theme.nix. No addresses, no tokens.
-direction: right
-style.fill: "#1f1f28"
+direction: down
+style.fill: "#16161d"
 
 classes: {
-  box: {style: {fill: "#16161d"; stroke: "#363646"; font-color: "#dcd7ba"}}
-  ours: {style: {fill: "#16161d"; stroke: "#98bb6c"; font-color: "#dcd7ba"; stroke-width: 2}}
-  grp: {style: {fill: "#16161d"; stroke: "#363646"; font-color: "#727169"}}
-  perimeter: {style: {fill: "#1f1f28"; stroke: "#7e9cd8"; font-color: "#7e9cd8"; stroke-width: 2; stroke-dash: 4}}
-  note: {style: {fill: "#16161d"; stroke: "#e6c384"; font-color: "#e6c384"; stroke-dash: 2}}
+  host: {style: {fill: "#1f1f28"; stroke: "#727169"; font-color: "#c8c093"; border-radius: 8; stroke-width: 2; font-size: 22; bold: true}}
+  svc: {style: {fill: "#16161d"; stroke: "#98bb6c"; font-color: "#dcd7ba"; border-radius: 6; stroke-width: 2; font-size: 20; bold: false}}
+  zfs: {shape: cylinder; style: {fill: "#16161d"; stroke: "#7fb4ca"; font-color: "#dcd7ba"; stroke-width: 2; font-size: 18; bold: false}}
+  lan: {style: {fill: "#16161d"; stroke: "#e6c384"; font-color: "#e6c384"; border-radius: 14; stroke-width: 2; stroke-dash: 5; font-size: 24; bold: true}}
+  ygg: {style: {stroke: "#e6c384"; font-color: "#e6c384"; stroke-width: 2; font-size: 18; bold: false}}
+  wire: {style: {stroke: "#98bb6c"; font-color: "#98bb6c"; stroke-width: 2; font-size: 18; bold: false}}
+  disk: {style: {stroke: "#7fb4ca"; font-color: "#7fb4ca"; stroke-width: 2; font-size: 18; bold: false}}
+}
+
+# client width 300: each client sits over a third of the router's title row
+elster: "elster (laptop)" {
+  class: host
+  client: "bramble" {class: svc; width: 300}
+}
+penrose: "penrose (laptop)" {
+  class: host
+  client: "bramble" {class: svc; width: 300}
+}
+pipboy: "pip-boy (phone)" {
+  class: host
+  client: "bramble, relay only" {class: svc; width: 300}
 }
 
 home: home LAN {
-  class: perimeter
+  class: lan
+  # off centre: the middle client's arrow would cross it
+  label.near: outside-top-left
 
-  router: minas-tirith (router) {
-    class: grp
-    relay: bramble-relay\n:7400, ws signalling\nICE list empty {class: ours}
-    mailbox: bramble-mailbox\n:7401, http\ndata on /state {class: ours}
-    fw: firewall\nbr-lan + ygg0 only {class: box}
+  # The title is a row inside the router, not its label: the yggdrasil
+  # arrows land on it. Top padding 5 (render line) aligns it with the others.
+  router: "" {
+    class: host
+    title: "minas-tirith (router): open to LAN and yggdrasil only" {width: 960; height: 32; style: {fill: transparent; stroke: transparent; font-color: "#c8c093"; font-size: 22; bold: true}}
+    relay: "bramble-relay  :7400 (WebSocket)" {class: svc; width: 470}
+    mailbox: "bramble-mailbox  :7401 (HTTP)" {class: svc; width: 470}
+    # invisible: only stacks the two services under the title row
+    title -> relay: {style.opacity: 0}
+    title -> mailbox: {style.opacity: 0}
   }
 
-  nas: imladris (NAS) {
-    class: grp
-    client: bramble-sleepwalker\nheadless desktop app\nunlocked by hand {class: ours}
-    ds: fast/services/bramble-sleepwalker\nvault + keyring {class: box}
-    bk: sanoid hourly\nsyncoid to warm1 {class: box}
-    client -> ds {style.stroke: "#727169"}
-    ds -> bk {style.stroke: "#727169"}
+  nas: "imladris (NAS)" {
+    class: host
+    client: "bramble-sleepwalker" {class: svc; width: 960}
+    fast: "ZFS  fast/services/bramble-sleepwalker\nsanoid: snapshot every hour" {class: zfs; width: 540}
+    warm: "ZFS  warm1/services\nsyncoid: backup once a day" {class: zfs; width: 540}
+    client -> fast: vault + sync keys {class: disk}
+    fast -> warm {class: disk}
   }
+
+  router.relay <- nas.client: "LAN\nws" {class: wire}
+  router.mailbox <- nas.client: "LAN\nhttp" {class: wire}
 }
 
-wan: internet {
-  class: note
-  label: "internet\nnothing on 7400/7401"
-}
-
-elster: elster (laptop)\nyggdrasil at boot {class: box}
-penrose: penrose (laptop)\nyggdrasil at boot {class: box}
-phone: phone (Android)\nyggdrasil app\nrelay only {class: box}
-
-(* -> *)[*].style.font-color: "#dcd7ba"
-(* <-> *)[*].style.font-color: "#dcd7ba"
-
-legend: "green: signalling, ws  |  yellow: mailbox, http  |  blue: WebRTC, UDP, peer to peer\nlaptops and phone reach the router over yggdrasil only; imladris over the LAN" {
-  near: bottom-center
-  shape: text
-  style: {font-color: "#c8c093"; font-size: 16}
-}
-
-elster -> home.router.relay {style.stroke: "#98bb6c"}
-penrose -> home.router.relay {style.stroke: "#98bb6c"}
-phone -> home.router.relay {style.stroke: "#98bb6c"}
-elster -> home.router.mailbox {style.stroke: "#e6c384"}
-penrose -> home.router.mailbox {style.stroke: "#e6c384"}
-phone -> home.router.mailbox {style.stroke: "#e6c384"}
-home.nas.client -> home.router.relay {style.stroke: "#98bb6c"}
-home.nas.client -> home.router.mailbox {style.stroke: "#e6c384"}
-
-elster <-> penrose {style.stroke: "#7e9cd8"}
-elster <-> home.nas.client {style.stroke: "#7e9cd8"}
-penrose <-> home.nas.client {style.stroke: "#7e9cd8"}
-
-wan -> home.router.fw: dropped {style: {stroke: "#c34043"; stroke-dash: 3}}
+elster.client -> home.router.title: "yggdrasil\nws, http" {class: ygg}
+penrose.client -> home.router.title: "yggdrasil\nws, http" {class: ygg}
+pipboy.client -> home.router.title: "yggdrasil\nws, http" {class: ygg}
