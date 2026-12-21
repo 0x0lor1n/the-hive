@@ -5,7 +5,10 @@
   build = path: inputs.pkgs.callPackage "${bramble}/${path}" {src = bramble;};
 in {
   packages = {
-    bramble = build "clients/desktop/nix/package.nix";
+    # nixpkgs' cargo hook sets AWS_LC_SYS_USE_SYSTEM=1; aws-lc-sys then needs aws-lc's headers.
+    bramble = (build "clients/desktop/nix/package.nix").overrideAttrs (old: {
+      buildInputs = old.buildInputs ++ [inputs.pkgs.aws-lc];
+    });
     bramble-relay = build "services/nostr-relay/node/package.nix";
     bramble-mailbox = build "services/mailbox/package.nix";
   };
