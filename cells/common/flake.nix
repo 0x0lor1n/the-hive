@@ -7,6 +7,11 @@
     # Upstream, pinned to a desktop release commit; consumed only by
     # profiles/*bramble*.nix.
     bramble.url = "github:bramble-sh/bramble/271dea337cdecf086ac88f1dda07d23c2547133b";
+    # Upstream master, rev in flake.lock; consumed only by profiles/*grayjay*.nix.
+    grayjay-desktop = {
+      url = "git+https://gitlab.futo.org/videostreaming/Grayjay.Desktop.git?submodules=1&lfs=1";
+      flake = false;
+    };
   };
 
   outputs = i:

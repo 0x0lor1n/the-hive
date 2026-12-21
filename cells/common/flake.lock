@@ -19,6 +19,26 @@
         "type": "github"
       }
     },
+    "grayjay-desktop": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797866574,
+        "lfs": true,
+        "narHash": "sha256-wdEhaU064l0LugBy408qz3kTFupVcJOptPU0MIYQVc0=",
+        "ref": "refs/heads/master",
+        "rev": "7a679c1a26c2ed0adbc3a4bc28bfaaf70707533f",
+        "revCount": 900,
+        "submodules": true,
+        "type": "git",
+        "url": "https://gitlab.futo.org/videostreaming/Grayjay.Desktop.git"
+      },
+      "original": {
+        "lfs": true,
+        "submodules": true,
+        "type": "git",
+        "url": "https://gitlab.futo.org/videostreaming/Grayjay.Desktop.git"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -95,6 +115,7 @@
     "root": {
       "inputs": {
         "bramble": "bramble",
+        "grayjay-desktop": "grayjay-desktop",
         "impermanence": "impermanence",
         "utils": "utils"
       }

@@ -123,6 +123,8 @@ in {
         # Bramble relay :7400 + mailbox :7401, LAN + ygg0
         common.bramble-relay
         common.bramble-mailbox
+        # Grayjay sync relay :9000, LAN + ygg0
+        common.grayjay-relay
         p.deploy-minas-tirith
       ];
   };

@@ -41,6 +41,7 @@
     immich = "http://${imladris}:2283/api/server/ping";
     bramble-relay = "http://192.168.10.1:7400/";
     bramble-mailbox = "http://192.168.10.1:7401/health";
+    grayjay-relay = "http://127.0.0.1:3131/";
     grafana = "http://192.168.10.1:${toString grafanaPort}/api/health";
     ntfy = "http://192.168.10.1:${toString ntfyPort}/v1/health";
   };
