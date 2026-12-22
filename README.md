@@ -10,7 +10,7 @@ One flake for the fleet, on [rensa](https://gitlab.com/rensa-nix/). Ported from
 | imladris | NAS | MSI B250M PRO-VD, Intel i5-6600T | ZFS `tank` (3x IronWolf raidz1) + `fast` (3x NVMe raidz1), sanoid + warm backup, TorrServer |
 | elster | workstation, work | HP ZBook Firefly 16 G10 | dwl desktop, Entra login |
 | penrose | workstation, home | Dell Latitude 5580 | under maintenance |
-| pip-boy | phone, not in the flake | Pixel 8a, CalyxOS (Android 15) | Bramble (relay only), yggdrasil app |
+| pip-boy | phone, not in the flake | Pixel 8a, CalyxOS (Android 15) | Bramble (relay only), floccus, yggdrasil app |
 
 Every host: impermanence (ephemeral root, state in `/state` and `/persist`).
 Storage: ZFS with native encryption and TPM-sealed unlock on the workstations
@@ -45,6 +45,11 @@ generators -- `docs/secrets.md`.
 Password manager: desktop app on the laptops, relay and mailbox on
 minas-tirith, an always-on member on imladris. See `docs/bramble.md`.
 
+## Bookmarks
+
+One set in Firefox, Edge and on the phone: floccus on the clients, WebDAV
+on imladris behind the router's yggdrasil address. See `docs/bookmarks.md`.
+
 ## Docs
 
 ```
@@ -56,6 +61,7 @@ docs/nas-*.md                imladris: hardware, ZFS layout, vs Synology
 docs/monitoring.md           dashboards, alerts, textfile metrics, backup tiers, 10G link
 docs/vontar.md               the Android TV box: what is set by hand (iperf3, Kodi, TorrServe)
 docs/bramble.md              password manager: hosts, pairing imladris, who can do what, a lost device
+docs/bookmarks.md            shared bookmarks: add a browser, restore
 ```
 
 ## Layout

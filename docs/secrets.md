@@ -6,8 +6,8 @@ Two channels, chosen by who consumes the value:
   hashes, git identities). Decrypted on the machine that evaluates, never
   reach a host as files.
 - **runtime** -- files a service reads on the host (ssh keys, VPN configs, the
-  ZFS passphrase). agenix-rekey on the TPM hosts, colmena `deployment.keys` on
-  osgiliath; imladris has no runtime secrets yet.
+  ZFS passphrase). agenix-rekey on the TPM hosts and imladris, colmena
+  `deployment.keys` on osgiliath.
 
 Anything with a runtime consumer stays out of the eval channel: the plaintext
 would land in `/nix/store`.
@@ -50,7 +50,7 @@ On a cache miss eval prompts for the PIN on the tty; without one (agents,
 `sudo` drops `NIX_CONFIG`; use `--preserve-env=NIX_CONFIG` or `nixos-rebuild
 --sudo`. Only the local user can decrypt: the Entra account has no TPM access.
 
-## Runtime: agenix-rekey (workstations, minas-tirith)
+## Runtime: agenix-rekey (workstations, minas-tirith, imladris)
 
 Profiles: `cells/workstation/profiles/secrets.nix`,
 `cells/server/profiles/secrets-agenix-zfs.nix`. Master identities are the two

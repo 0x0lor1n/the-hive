@@ -1,0 +1,61 @@
+# Render (elk; same look as bramble.d2):
+#   d2 --layout elk --pad 40 --elk-nodeNodeBetweenLayers 65 \
+#     --elk-edgeNodeBetweenLayers 20 \
+#     --elk-padding '[top=5,left=40,bottom=40,right=40]' \
+#     docs/bookmarks.d2 docs/bookmarks.svg && chmod 664 docs/bookmarks.svg
+# Kanagawa wave, as cells/common/theme.nix. No addresses, no passwords.
+direction: down
+style.fill: "#16161d"
+
+classes: {
+  host: {style: {fill: "#1f1f28"; stroke: "#727169"; font-color: "#c8c093"; border-radius: 8; stroke-width: 2; font-size: 22; bold: true}}
+  svc: {style: {fill: "#16161d"; stroke: "#98bb6c"; font-color: "#dcd7ba"; border-radius: 6; stroke-width: 2; font-size: 20; bold: false}}
+  zfs: {shape: cylinder; style: {fill: "#16161d"; stroke: "#7fb4ca"; font-color: "#dcd7ba"; stroke-width: 2; font-size: 18; bold: false}}
+  lan: {style: {fill: "#16161d"; stroke: "#e6c384"; font-color: "#e6c384"; border-radius: 14; stroke-width: 2; stroke-dash: 5; font-size: 24; bold: true}}
+  ygg: {style: {stroke: "#e6c384"; font-color: "#e6c384"; stroke-width: 2; font-size: 18; bold: false}}
+  wire: {style: {stroke: "#98bb6c"; font-color: "#98bb6c"; stroke-width: 2; font-size: 18; bold: false}}
+  disk: {style: {stroke: "#7fb4ca"; font-color: "#7fb4ca"; stroke-width: 2; font-size: 18; bold: false}}
+}
+
+elster: "elster (laptop)" {
+  class: host
+  firefox: "Firefox + floccus" {class: svc; width: 260}
+  edge: "Edge + floccus" {class: svc; width: 260}
+}
+penrose: "penrose (laptop)" {
+  class: host
+  firefox: "Firefox + floccus" {class: svc; width: 260}
+}
+pipboy: "pip-boy (phone)" {
+  class: host
+  app: "floccus app" {class: svc; width: 260}
+}
+
+home: home LAN {
+  class: lan
+  label.near: outside-top-left
+
+  # off centre: client and LAN arrows would cross the titles
+  router: "minas-tirith (router)" {
+    class: host
+    label.near: top-left
+    relay: "relay  :5000, open to LAN and yggdrasil only" {class: svc; width: 1500}
+  }
+
+  nas: "imladris (NAS)" {
+    class: host
+    label.near: top-left
+    dufs: "dufs  :5000 (WebDAV), accepts the router only" {class: svc; width: 1500}
+    fast: "ZFS  fast/services/bookmarks-webdav\nsanoid: snapshot every hour" {class: zfs; width: 540}
+    warm: "ZFS  warm1/services\nsyncoid: backup once a day" {class: zfs; width: 540}
+    dufs -> fast: bookmarks.xbel {class: disk}
+    fast -> warm {class: disk}
+  }
+
+  router.relay -> nas.dufs: "LAN\nhttp" {class: wire}
+}
+
+elster.firefox -> home.router.relay: "yggdrasil\nhttp" {class: ygg}
+elster.edge -> home.router.relay: "yggdrasil\nhttp" {class: ygg}
+penrose.firefox -> home.router.relay: "yggdrasil\nhttp" {class: ygg}
+pipboy.app -> home.router.relay: "yggdrasil\nhttp" {class: ygg}
