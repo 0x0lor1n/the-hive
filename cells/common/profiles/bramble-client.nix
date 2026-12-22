@@ -68,10 +68,15 @@ in
     systemd.tmpfiles.rules =
       lib.concatMap (a: let
         dir = "/persist${home a}/.local/share/keyrings";
+        # Local accounts have no group of their own; tmpfiles drops a rule with an unknown one.
+        group =
+          if a.auth == "local"
+          then config.users.users.${a.owner}.group
+          else a.owner;
       in [
-        "d ${dir} 0700 ${a.owner} ${a.owner} -"
-        "C ${dir}/login.keyring 0600 ${a.owner} ${a.owner} - ${loginKeyring}"
-        "f ${dir}/default 0600 ${a.owner} ${a.owner} - login"
+        "d ${dir} 0700 ${a.owner} ${group} -"
+        "C ${dir}/login.keyring 0600 ${a.owner} ${group} - ${loginKeyring}"
+        "f ${dir}/default 0600 ${a.owner} ${group} - login"
       ])
       users;
 
@@ -81,24 +86,24 @@ in
     };
 
     environment.persistence."/persist" = lib.mkMerge (map (a:
-      if a.auth == "local"
-      then {
-        users.${a.name}.directories =
-          map (directory: {
-            inherit directory;
-            mode = "0700";
-          })
-          dirs;
-      }
-      else {
-        directories =
-          map (d: {
-            directory = "/home/${globals.entra.user.upn}/${d}";
-            user = a.owner;
-            group = a.owner;
-            mode = "0700";
-          })
-          dirs;
-      })
-    users);
+        if a.auth == "local"
+        then {
+          users.${a.name}.directories =
+            map (directory: {
+              inherit directory;
+              mode = "0700";
+            })
+            dirs;
+        }
+        else {
+          directories =
+            map (d: {
+              directory = "/home/${globals.entra.user.upn}/${d}";
+              user = a.owner;
+              group = a.owner;
+              mode = "0700";
+            })
+            dirs;
+        })
+      users);
   }
