@@ -18,6 +18,7 @@ regexes = [
   '''deathray-testing x@y\.com''', # p10k config template's example gcloud account
   '''addon@darkreader\.org''',     # Firefox addon GUIDs (AMO), not addresses
   '''wappalyzer@crunchlabz\.com''',
+  '''floccus@handmadeideas\.org''',
 ]
 
 [[rules]]

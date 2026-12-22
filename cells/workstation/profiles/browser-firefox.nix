@@ -3,6 +3,7 @@
   config,
   pkgs,
   lib,
+  globals,
   ...
 }: let
   amo = id: "https://addons.mozilla.org/firefox/downloads/latest/${id}/latest.xpi";
@@ -52,6 +53,7 @@ in {
           "jid1-Om7eJGwA1U8Akg@jetpack" = addon "octotree";
           "{a8332c60-5b6d-41ee-bfc8-e9bb331d34ad}" = addon "surfingkeys_ff";
           "{73a6fe31-595d-460b-a920-fcc0f8843232}" = addon "noscript";
+          "floccus@handmadeideas.org" = addon "floccus";
           # uBlock Origin: Phoenix already normal_installed it.
         }
         // lib.optionalAttrs config.services.himmelblau.enable {
@@ -71,6 +73,9 @@ in {
         };
       # ...and neutralise the module's older copy (see above).
       Extensions.Install = lib.mkForce [];
+
+      # floccus WebDAV over ygg (server bookmarks-webdav.nix). Without the port the exception does not match.
+      HttpAllowlist = ["http://[${globals.hosts.minas-tirith.yggAddress}]:5000"];
 
       # SearchEngines is a release-channel policy since Fx139 (this pin: 154).
       # Phoenix removes the Google/Bing/DDG builtins and adds its own set.
@@ -142,6 +147,8 @@ in {
       // affects installs after this lands; an existing profile needs one
       // toggle in about:addons -> Linux Entra SSO -> Permissions.
       lockPref("extensions.originControls.grantByDefault", true);
+      // Phoenix's value minus upgrade-insecure-requests, which HttpAllowlist does not exempt.
+      defaultPref("extensions.webextensions.base-content-security-policy", "script-src 'self' 'unsafe-inline';");
     '';
   };
 }

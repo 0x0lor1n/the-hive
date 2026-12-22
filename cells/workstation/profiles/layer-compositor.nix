@@ -341,6 +341,7 @@ in {
       ExtensionInstallForcelist = map (id: "${id};https://edge.microsoft.com/extensionwebstorebase/v1/crx") [
         "ifoakfbpdcdoeenechcleahebpibofpc" # Dark Reader
         "kgnghhfkloifoabeaobjkgagcecbnppg" # Surfingkeys
+        "gjkddcofhiifldbllobcamllmanombji" # floccus
       ];
       # Edge sync would reinstall the CWS copy next to the forced one.
       ExtensionInstallBlocklist = ["eimadpbcbfnmbkopoojfekhnkhdbieeh"];
