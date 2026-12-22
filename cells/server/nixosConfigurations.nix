@@ -118,7 +118,7 @@ in {
         p.backup-push
         p.log-pull-osgiliath
         p.monitoring-probes
-        # phone -> Immich on imladris over ygg0 (TCP relay, :2283)
+        # Immich :2283 and bookmarks WebDAV :5000 on imladris over ygg0 (TCP relay)
         p.ygg-relay
         # Bramble relay :7400 + mailbox :7401, LAN + ygg0
         common.bramble-relay
@@ -156,6 +156,8 @@ in {
       common.bramble-sleepwalker
       # Grayjay member that never sleeps (subscriptions backup)
       common.grayjay-sleepwalker
+      # WebDAV for floccus (browser bookmarks), :5000 for the router relay only
+      p.bookmarks-webdav
     ];
   };
 }
