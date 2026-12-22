@@ -69,6 +69,8 @@
       p.vpn
       # rootless docker for the accounts holding dev
       p.role-dev
+      # apksigner + the persisted keystore of our Android builds
+      p.dev-android
       # vpn-w
       p.role-freelance
       # vpn-o, vpn-t

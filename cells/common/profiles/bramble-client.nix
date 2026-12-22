@@ -11,9 +11,8 @@ in
     ...
   }: let
     users = lib.filter (a: a.desktop) config.hive.accounts;
-    # The vault and its sync state; window.json; the sync key (kernel keyring loses it on reboot);
-    # the keystore our Android builds are signed with.
-    dirs = [".local/share/app.bramble.desktop" ".config/app.bramble.desktop" ".local/share/keyrings" ".config/bramble"];
+    # The vault and its sync state; window.json; the sync key (kernel keyring loses it on reboot).
+    dirs = [".local/share/app.bramble.desktop" ".config/app.bramble.desktop" ".local/share/keyrings"];
     home = a:
       if a.auth == "local"
       then a.home
