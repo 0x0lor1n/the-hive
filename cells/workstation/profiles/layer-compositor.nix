@@ -346,6 +346,10 @@ in {
       # Edge sync would reinstall the CWS copy next to the forced one.
       ExtensionInstallBlocklist = ["eimadpbcbfnmbkopoojfekhnkhdbieeh"];
     };
+    # floccus puts the shared bookmarks into Edge: keep them out of the work Microsoft account.
+    environment.etc."opt/edge/policies/managed/sync.json".text = builtins.toJSON {
+      SyncTypesListDisabled = ["favorites"];
+    };
 
     # Known path for greetd's --cmd.
     environment.etc."dwl/session" = {
